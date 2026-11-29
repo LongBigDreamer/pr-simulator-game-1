@@ -423,7 +423,9 @@ fn director_preserves_opening_low_altitude_terminal_attract_and_vr_choices() {
     for (time, expected) in [
         (0.0, GameUiReplayCamera::Platform),
         (2.0, GameUiReplayCamera::Chase),
+        (4.0, GameUiReplayCamera::Pilot),
         (5.0, GameUiReplayCamera::Side),
+        (7.0, GameUiReplayCamera::Orbit),
         (8.0, GameUiReplayCamera::Shore),
         (10.0, GameUiReplayCamera::Telephoto),
     ] {

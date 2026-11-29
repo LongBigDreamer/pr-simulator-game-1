@@ -1578,6 +1578,43 @@ fn sitl_exchange_deadlines_survive_pause_and_bound_fault_and_abort_cleanup() {
 }
 
 #[test]
+fn demo_record_flies_a_gentle_arc_to_water_contact() {
+    let mut application = ApplicationSession::default();
+    execute(&mut application, SessionCommand::EnterAttract {});
+    let record = application.core_session().playback_record().unwrap();
+    assert_eq!(
+        record.finalization().unwrap().reason,
+        SessionEndReason::WaterContact
+    );
+    let duration = record.duration_seconds().unwrap();
+    assert!(
+        (20.0..=28.0).contains(&duration),
+        "demo duration {duration} s"
+    );
+    let positions: Vec<[f64; 3]> = record
+        .samples()
+        .iter()
+        .map(|sample| sample.telemetry.composite_cg_position_ned_m.components())
+        .collect();
+    let first = positions.first().unwrap();
+    let last = positions.last().unwrap();
+    let chord = [last[0] - first[0], last[1] - first[1]];
+    let chord_length = chord[0].hypot(chord[1]);
+    assert!(chord_length > 0.0);
+    let max_deviation = positions
+        .iter()
+        .map(|position| {
+            let relative = [position[0] - first[0], position[1] - first[1]];
+            (relative[0] * chord[1] - relative[1] * chord[0]).abs() / chord_length
+        })
+        .fold(0.0_f64, f64::max);
+    assert!(
+        max_deviation >= 8.0,
+        "demo arc deviation {max_deviation} m is too small"
+    );
+}
+
+#[test]
 fn attract_playback_resumes_after_external_availability_recovers() {
     let mut application = ApplicationSession::default();
     execute(&mut application, SessionCommand::EnterAttract {});
