@@ -236,27 +236,23 @@ fn select_camera(
     selection: GameUiReplayCamera,
     attract: bool,
 ) -> GameUiReplayCamera {
-    use GameUiReplayCamera::{Chase, Pilot, Platform, Shore, Side, Telephoto};
+    use GameUiReplayCamera::{Chase, Pilot, Platform, Shore, Side};
     if !attract && selection != GameUiReplayCamera::Auto {
         return selection;
     }
     if duration <= 0.0 {
         return Pilot;
     }
+    if attract {
+        return attract_camera(time, duration);
+    }
     let opening_end = 1.5_f64.min(duration * 0.15);
     if time <= opening_end {
         return Platform;
     }
-    let terminal_start =
-        opening_end.max(duration - 2.5_f64.min(duration * if attract { 0.25 } else { 0.2 }));
+    let terminal_start = opening_end.max(duration - 2.5_f64.min(duration * 0.2));
     if time >= terminal_start {
-        return if attract {
-            if time >= (terminal_start + duration) / 2.0 {
-                Telephoto
-            } else {
-                Shore
-            }
-        } else if record
+        return if record
             .finalization()
             .is_some_and(|terminal| terminal.reason == SessionEndReason::WaterContact)
         {
@@ -265,36 +261,49 @@ fn select_camera(
             Chase
         };
     }
-    if !attract {
-        return if record
-            .samples()
-            .iter()
-            .find(|sample| sample.telemetry.altitude_m <= 3.0)
-            .is_some_and(|sample| time >= opening_end.max(sample_seconds(record, sample) - 1.5))
-        {
-            Side
-        } else {
-            Pilot
-        };
-    }
-    let (Some(first), Some(last)) = (record.samples().first(), record.samples().last()) else {
-        return Chase;
-    };
-    let current = record
+    if record
         .samples()
         .iter()
-        .find(|sample| sample_seconds(record, sample) >= time)
-        .unwrap_or(last);
-    let distance = |sample: &FlightRecordSample| {
-        let first_position = first.telemetry.composite_cg_position_ned_m.components();
-        let position = sample.telemetry.composite_cg_position_ned_m.components();
-        (position[0] - first_position[0]).hypot(position[1] - first_position[1])
-    };
-    let total = distance(last);
-    if total > 0.0 && distance(current) >= total * 0.25 {
+        .find(|sample| sample.telemetry.altitude_m <= 3.0)
+        .is_some_and(|sample| time >= opening_end.max(sample_seconds(record, sample) - 1.5))
+    {
         Side
     } else {
-        Chase
+        Pilot
+    }
+}
+
+/// Attract shot sequence over the record duration: fixed launch point, chase,
+/// cockpit, side tracking, orbit, then the fixed shore and telephoto points
+/// for the terminal descent. Boundaries are duration fractions clamped so
+/// their order and the terminal block survive short records.
+fn attract_camera(time: f64, duration: f64) -> GameUiReplayCamera {
+    use GameUiReplayCamera::{Chase, Orbit, Pilot, Platform, Shore, Side, Telephoto};
+    let opening_end = 2.0_f64.min(duration * 0.15);
+    if time <= opening_end {
+        return Platform;
+    }
+    let terminal_start = opening_end.max(duration - 5.0_f64.min(duration * 0.25));
+    let chase_end = terminal_start.min(opening_end.max(duration * 0.28));
+    if time <= chase_end {
+        return Chase;
+    }
+    let pilot_end = terminal_start.min(chase_end.max(duration * 0.46));
+    if time <= pilot_end {
+        return Pilot;
+    }
+    let side_end = terminal_start.min(pilot_end.max(duration * 0.64));
+    if time <= side_end {
+        return Side;
+    }
+    let orbit_end = terminal_start.min(side_end.max(duration * 0.80));
+    if time <= orbit_end {
+        return Orbit;
+    }
+    if time >= (terminal_start + duration) / 2.0 {
+        Telephoto
+    } else {
+        Shore
     }
 }
 

@@ -914,7 +914,6 @@ fn build_demo_record(
     aircraft: &crate::SelectedAircraft,
     controller: &crate::SelectedController,
 ) -> Result<(FlightRecord, AttractMetadata), ApplicationError> {
-    use birdman_game_core::{TailPilotIntent, TailPilotPositionCommand, TailRateTarget};
     let difficulty = crate::default_difficulty(ControlMode::Automatic)
         .with_information(InformationLevel::Minimal)
         .with_weather(WeatherClass::Calm);
@@ -942,18 +941,14 @@ fn build_demo_record(
     builder
         .observe_countdown(token, 1.0, true)
         .map_err(ApplicationError::Session)?;
-    let input = TailFlightTickInput::new(
-        TailPilotIntent::try_new(0.0, 0.0).map_err(ApplicationError::Input)?,
-        TailRateTarget::try_new(0.0, 0.0).map_err(ApplicationError::Input)?,
-        TailPilotPositionCommand::Hold,
-    );
     let surfaces = aircraft.definition().surfaces().map_err(|cause| {
         ApplicationError::Preparation(crate::HybridSessionPreparationError::Aircraft(cause))
     })?;
     let loads = prepared
         .loads(aircraft.definition(), &surfaces)
         .map_err(ApplicationError::Session)?;
-    for _tick in 0..crate::DEFAULT_MAXIMUM_FLIGHT_TICKS {
+    for tick in 0..crate::DEFAULT_MAXIMUM_FLIGHT_TICKS {
+        let input = demo_flight_input(tick as f64 / f64::from(birdman_game_core::PHYSICS_HZ))?;
         if let Err(error) = prepared.advance(&mut builder, aircraft.definition(), input, &loads)
             && builder.snapshot().phase() != SessionPhase::Result
         {
@@ -981,6 +976,30 @@ fn build_demo_record(
             record_identity: prepared.record_identity,
             difficulty,
         },
+    ))
+}
+
+/// Demonstration flight profile flown by the rate autopilot.
+///
+/// A yaw-rate pulse after departure banks the aircraft into a gentle right
+/// arc; the shorter counter pulse then tempers the bank growth. The yaw
+/// response builds over several seconds, so the arc keeps developing after
+/// the pulses end and the flight still terminates in water contact with a
+/// descent profile close to the straight glide. Measured on the bundled
+/// aircraft and controller: 24.0 s, heading from -45 degrees to -13 degrees.
+fn demo_flight_input(elapsed_seconds: f64) -> Result<TailFlightTickInput, ApplicationError> {
+    use birdman_game_core::{TailPilotIntent, TailPilotPositionCommand, TailRateTarget};
+    let yaw_rate = if (2.0..6.0).contains(&elapsed_seconds) {
+        0.10
+    } else if (6.0..8.5).contains(&elapsed_seconds) {
+        -0.10
+    } else {
+        0.0
+    };
+    Ok(TailFlightTickInput::new(
+        TailPilotIntent::try_new(0.0, 0.0).map_err(ApplicationError::Input)?,
+        TailRateTarget::try_new(0.0, yaw_rate).map_err(ApplicationError::Input)?,
+        TailPilotPositionCommand::Hold,
     ))
 }
 
