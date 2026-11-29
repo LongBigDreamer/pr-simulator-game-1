@@ -376,10 +376,16 @@ pub fn game_ui_view(
             menu.status(
                 "game-attract-status",
                 "再生状態",
-                if context.platform.notification.is_empty() {
+                if !context.platform.notification.is_empty() {
+                    context.platform.notification.as_str()
+                } else if context
+                    .session
+                    .playback_clock()
+                    .is_some_and(|clock| clock.is_playing())
+                {
                     "自動再生中"
                 } else {
-                    &context.platform.notification
+                    "一時停止中"
                 },
             );
             if let (Some(clock), Some(record)) = (context.session.playback_clock(), context.record)
