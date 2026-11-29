@@ -735,7 +735,7 @@ fn unavailable_presentation_cancels_countdown_and_retires_its_attempt() {
 }
 
 #[test]
-fn unavailable_presentation_stops_replay_until_explicit_playback() {
+fn unavailable_presentation_stops_replay_and_recovery_resumes_it() {
     let mut application = prepared();
     launch(&mut application);
     application.advance_tail_flight_tick(neutral()).unwrap();
@@ -771,12 +771,15 @@ fn unavailable_presentation_stops_replay_until_explicit_playback() {
     application
         .observe_availability(ExternalPauseReason::DocumentHidden, false)
         .unwrap();
+    let clock = application.core_session().playback_clock().unwrap();
+    assert_eq!(clock.time_seconds(), time);
+    assert!(!clock.is_playing());
     application
         .observe_availability(ExternalPauseReason::DocumentHidden, true)
         .unwrap();
     let clock = application.core_session().playback_clock().unwrap();
     assert_eq!(clock.time_seconds(), time);
-    assert!(!clock.is_playing());
+    assert!(clock.is_playing());
     application.set_playback_playing(true).unwrap();
     assert!(
         application
@@ -1572,4 +1575,95 @@ fn sitl_exchange_deadlines_survive_pause_and_bound_fault_and_abort_cleanup() {
             SITL_RESOURCE_POLICY_VERSION
         );
     }
+}
+
+#[test]
+fn attract_playback_resumes_after_external_availability_recovers() {
+    let mut application = ApplicationSession::default();
+    execute(&mut application, SessionCommand::EnterAttract {});
+    let playing = |application: &ApplicationSession| {
+        application
+            .core_session()
+            .playback_clock()
+            .unwrap()
+            .is_playing()
+    };
+    assert!(playing(&application));
+    application
+        .observe_availability(ExternalPauseReason::DocumentHidden, false)
+        .unwrap();
+    assert!(!playing(&application));
+    assert_eq!(application.advance_playback(1.0).unwrap(), 0.0);
+    application
+        .observe_availability(ExternalPauseReason::DocumentHidden, true)
+        .unwrap();
+    assert!(playing(&application));
+    assert!(application.advance_playback(0.5).unwrap() > 0.0);
+}
+
+#[test]
+fn replay_playback_resumes_only_after_every_external_cause_recovers() {
+    let mut application = prepared();
+    launch(&mut application);
+    for _ in 0..3 {
+        application.advance_tail_flight_tick(neutral()).unwrap();
+    }
+    execute(&mut application, SessionCommand::EnterReplay {});
+    application
+        .execute_record(RecordCommand::ToggleReplayPlaying {})
+        .unwrap();
+    let playing = |application: &ApplicationSession| {
+        application
+            .core_session()
+            .playback_clock()
+            .unwrap()
+            .is_playing()
+    };
+    assert!(playing(&application));
+    application
+        .observe_availability(ExternalPauseReason::DocumentHidden, false)
+        .unwrap();
+    application
+        .observe_availability(ExternalPauseReason::TrackingSuspended, false)
+        .unwrap();
+    assert!(!playing(&application));
+    application
+        .observe_availability(ExternalPauseReason::DocumentHidden, true)
+        .unwrap();
+    assert!(!playing(&application));
+    application
+        .observe_availability(ExternalPauseReason::TrackingSuspended, true)
+        .unwrap();
+    assert!(playing(&application));
+}
+
+#[test]
+fn manually_paused_replay_does_not_resume_on_availability_recovery() {
+    let mut application = prepared();
+    launch(&mut application);
+    for _ in 0..3 {
+        application.advance_tail_flight_tick(neutral()).unwrap();
+    }
+    execute(&mut application, SessionCommand::EnterReplay {});
+    application
+        .execute_record(RecordCommand::ToggleReplayPlaying {})
+        .unwrap();
+    application
+        .execute_record(RecordCommand::ToggleReplayPlaying {})
+        .unwrap();
+    let playing = |application: &ApplicationSession| {
+        application
+            .core_session()
+            .playback_clock()
+            .unwrap()
+            .is_playing()
+    };
+    assert!(!playing(&application));
+    application
+        .observe_availability(ExternalPauseReason::DocumentHidden, false)
+        .unwrap();
+    application
+        .observe_availability(ExternalPauseReason::DocumentHidden, true)
+        .unwrap();
+    assert!(!playing(&application));
 }

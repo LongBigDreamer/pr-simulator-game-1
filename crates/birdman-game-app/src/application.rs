@@ -48,6 +48,24 @@ impl ExternalPauseReason {
             Self::ProcessingDelay => PauseReason::ProcessingDelay,
         }
     }
+
+    /// Returns the bit identifying this cause in the playback suspension set.
+    const fn bit(self) -> u8 {
+        match self {
+            Self::DocumentHidden => 1,
+            Self::TrackingSuspended => 2,
+            Self::ProcessingDelay => 4,
+        }
+    }
+}
+
+/// Playback stopped by external availability loss, awaiting recovery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PlaybackSuspension {
+    /// Bit set of causes that have not yet recovered.
+    reasons: u8,
+    /// Whether playback was playing when the first cause stopped it.
+    resume: bool,
 }
 
 /// Metadata of the existing independent Title demonstration.
@@ -129,6 +147,7 @@ pub struct ApplicationSession {
     flight_failure: Option<FlightFrameError>,
     backend_ready: bool,
     xr_availability: Option<XrAvailability>,
+    playback_suspension: Option<PlaybackSuspension>,
 }
 
 impl Default for ApplicationSession {
@@ -198,6 +217,7 @@ impl ApplicationSession {
             flight_failure: None,
             backend_ready: true,
             xr_availability: None,
+            playback_suspension: None,
         }
     }
 
@@ -389,6 +409,12 @@ impl ApplicationSession {
         let previous = self.session.snapshot().phase();
         let result = self.execute_inner(command, readiness);
         self.synchronize_flight_driver(previous);
+        if !matches!(
+            self.session.snapshot().phase(),
+            SessionPhase::Replay | SessionPhase::Attract
+        ) {
+            self.playback_suspension = None;
+        }
         if result.is_ok() && !self.presentation_available() {
             self.observe_external_pause(ExternalPauseReason::TrackingSuspended, false)
                 .map_err(ApplicationError::Session)?;
@@ -611,23 +637,59 @@ impl ApplicationSession {
         available: bool,
     ) -> Result<(), GameSessionError> {
         let previous = self.session.snapshot().phase();
-        let reason = reason.core_reason();
+        let core_reason = reason.core_reason();
         if !available {
             self.flight_input.invalidate();
         }
         let result = match previous {
             SessionPhase::Countdown { .. } if !available => self.session.cancel_countdown(),
             SessionPhase::Replay | SessionPhase::Attract if !available => {
-                self.session.set_playback_playing(false)
+                self.suspend_playback(reason)
             }
+            SessionPhase::Replay | SessionPhase::Attract => self.resume_playback(reason),
             SessionPhase::FlightRunning | SessionPhase::FlightPaused { .. } if !available => {
-                self.session.pause(reason)
+                self.session.pause(core_reason)
             }
-            SessionPhase::FlightPaused { .. } => self.session.clear_pause_reason(reason),
+            SessionPhase::FlightPaused { .. } => self.session.clear_pause_reason(core_reason),
             _ => Ok(()),
         };
         self.synchronize_flight_driver(previous);
         result
+    }
+
+    /// Stops playback for an external cause and records whether it was playing.
+    fn suspend_playback(&mut self, reason: ExternalPauseReason) -> Result<(), GameSessionError> {
+        let was_playing = self
+            .session
+            .playback_clock()
+            .is_some_and(|clock| clock.is_playing());
+        match &mut self.playback_suspension {
+            Some(suspension) => suspension.reasons |= reason.bit(),
+            None => {
+                self.playback_suspension = Some(PlaybackSuspension {
+                    reasons: reason.bit(),
+                    resume: was_playing,
+                });
+            }
+        }
+        self.session.set_playback_playing(false)
+    }
+
+    /// Resumes playback when the last external cause that stopped it recovers.
+    fn resume_playback(&mut self, reason: ExternalPauseReason) -> Result<(), GameSessionError> {
+        let Some(suspension) = &mut self.playback_suspension else {
+            return Ok(());
+        };
+        suspension.reasons &= !reason.bit();
+        if suspension.reasons != 0 {
+            return Ok(());
+        }
+        let resume = suspension.resume;
+        self.playback_suspension = None;
+        if resume {
+            self.session.set_playback_playing(true)?;
+        }
+        Ok(())
     }
 
     /// Starts an explicit presentation duration through the canonical core policy.
@@ -789,6 +851,7 @@ impl ApplicationSession {
 
     /// Seeks the core-owned playback clock.
     pub fn seek_playback(&mut self, seconds: f64) -> Result<f64, GameSessionError> {
+        self.playback_suspension = None;
         self.session.seek_playback(seconds)
     }
 
@@ -805,6 +868,7 @@ impl ApplicationSession {
         if playing && !self.presentation_available() {
             return Err(GameSessionError::PauseConditionsRemain);
         }
+        self.playback_suspension = None;
         self.session.set_playback_playing(playing)
     }
 

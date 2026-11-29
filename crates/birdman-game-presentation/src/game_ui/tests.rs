@@ -4168,6 +4168,30 @@ fn attract_keeps_ordered_sources_and_does_not_mutate_playback_across_targets() {
 }
 
 #[test]
+fn attract_status_reports_whether_playback_is_playing() {
+    let mut session = finalized();
+    let record = session.take_finalized_result_record().unwrap();
+    session.install_attract_record(record).unwrap();
+    session.enter_attract().unwrap();
+    let status = |session: &GameSession| {
+        let view = game_ui_view(
+            &GameUiState::default(),
+            &context(session, difficulty(), &platform()),
+        )
+        .unwrap();
+        let GameUiControlContent::Status { value, .. } =
+            &control(&view, "game-attract-status").content
+        else {
+            panic!("attract status must be a status control");
+        };
+        value.clone()
+    };
+    assert_eq!(status(&session), "自動再生中");
+    session.set_playback_playing(false).unwrap();
+    assert_eq!(status(&session), "一時停止中");
+}
+
+#[test]
 fn replay_sections_keep_typed_controls_and_readout_sources_across_targets() {
     let mut session = finalized();
     session.enter_replay().unwrap();
