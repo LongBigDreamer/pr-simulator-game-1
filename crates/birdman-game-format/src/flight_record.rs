@@ -20,8 +20,9 @@ pub use tail::{
     compare_tail_personal_best_records,
 };
 
-/// Maximum encoded JSON size accepted by the decoder.
-pub const MAX_FLIGHT_RECORD_JSON_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum encoded JSON size accepted by the decoder. The bound is a
+/// sanity limit on archive size, sized for hour-scale unlimited flights.
+pub const MAX_FLIGHT_RECORD_JSON_BYTES: usize = 256 * 1024 * 1024;
 
 /// Identity and bounds required to interpret every record sample.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -50,8 +51,11 @@ pub struct FlightRecordHeaderDocument {
     pub difficulty: FlightRecordDifficultyDocument,
     /// Explicit deterministic selection seed.
     pub seed: u64,
-    /// Maximum configured physics tick count.
-    pub maximum_flight_ticks: u64,
+    /// Maximum configured physics tick count; recorded only by schema 12
+    /// and earlier, whose flights ended at that limit. Schema 13 flights are
+    /// unlimited and omit the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum_flight_ticks: Option<u64>,
     /// Physics frequency in samples per second.
     pub physics_hz: u32,
     /// Distance-score definition used to produce the finalized score.

@@ -123,7 +123,7 @@ impl HybridSessionPreparation {
     /// let selected = SelectedAircraft::bundled().unwrap();
     /// let controller = SelectedController::bundled().unwrap();
     /// let (configuration, identity) = HybridSessionPreparation::try_new(
-    ///     &selected, &controller, ControlMode::Manual, 2, 42,
+    ///     &selected, &controller, ControlMode::Manual, 42,
     /// ).unwrap().into_parts();
     /// assert_eq!(identity.aircraft_sha256.as_deref(), Some(selected.raw_sha256()));
     /// drop(selected);
@@ -139,17 +139,9 @@ impl HybridSessionPreparation {
         aircraft: &crate::SelectedAircraft,
         controller: &crate::SelectedController,
         control_mode: ControlMode,
-        maximum_flight_ticks: u64,
         seed: u64,
     ) -> Result<Self, HybridSessionPreparationError> {
-        Self::try_new_for_weather(
-            aircraft,
-            controller,
-            control_mode,
-            maximum_flight_ticks,
-            seed,
-            DEFAULT_WEATHER,
-        )
+        Self::try_new_for_weather(aircraft, controller, control_mode, seed, DEFAULT_WEATHER)
     }
 
     /// Resolves Weather against the current catalog and its registered wind provider.
@@ -157,7 +149,6 @@ impl HybridSessionPreparation {
         aircraft: &crate::SelectedAircraft,
         controller: &crate::SelectedController,
         control_mode: ControlMode,
-        maximum_flight_ticks: u64,
         seed: u64,
         weather: WeatherClass,
     ) -> Result<Self, HybridSessionPreparationError> {
@@ -165,7 +156,6 @@ impl HybridSessionPreparation {
             aircraft,
             controller,
             control_mode,
-            maximum_flight_ticks,
             seed,
             weather,
             None,
@@ -177,7 +167,6 @@ impl HybridSessionPreparation {
         aircraft: &crate::SelectedAircraft,
         controller: &crate::SelectedController,
         control_mode: ControlMode,
-        maximum_flight_ticks: u64,
         seed: u64,
         weather: WeatherClass,
         execution: Option<&birdman_game_format::external_controller::ControllerExecutionDescriptor>,
@@ -273,19 +262,9 @@ impl HybridSessionPreparation {
         identity.controller_identity =
             Some(external.map_or_else(|| controller.identity(), |d| d.digest()));
         let configuration = if external.is_some() {
-            GameSessionConfiguration::try_new_external(
-                scenario,
-                control_mode,
-                maximum_flight_ticks,
-                identity,
-            )
+            GameSessionConfiguration::try_new_external(scenario, control_mode, identity)
         } else {
-            GameSessionConfiguration::try_new_tail(
-                scenario,
-                control_mode,
-                maximum_flight_ticks,
-                identity,
-            )
+            GameSessionConfiguration::try_new_tail(scenario, control_mode, identity)
         }
         .map_err(HybridSessionPreparationError::Session)?;
         let descriptor = execution.cloned().unwrap_or_else(|| {

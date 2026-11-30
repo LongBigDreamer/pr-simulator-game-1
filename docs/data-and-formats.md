@@ -18,8 +18,8 @@
 | 機体JSON | `AircraftDocument`、schema 5、最大256 KiB |
 | 制御設定JSON | `ControllerDocument`、schema 1、最大64 KiB |
 | 環境JSON | `EnvironmentDocument`、schema 1、最大8 MiB |
-| 飛行記録JSON | 新規schema 12、archiveはschema 6〜12、最大16 MiB |
-| 飛行ログCSV | schema 6〜12をそれぞれexport version 3〜9へ投影 |
+| 飛行記録JSON | 新規schema 13、archiveはschema 6〜13、最大256 MiB |
+| 飛行ログCSV | schema 6〜13をそれぞれexport version 3〜10へ投影 |
 | Personal Best | 比較方式v5、Rustによるkey再生成・選定 |
 | 物理・積分・接触 | physics model 9 |
 | 既定機体・scenario | aircraft model 7、catalog 10、scenario 11、controllerはIDと原文SHA-256 |
@@ -273,8 +273,9 @@ Analysis用の発進台・湖岸・望遠camera点はOSMとAW3D30に基づく試
 
 - FlightRecordはResult、Analysis、Replay、Attractの共通の正本である。
 - coreがsample追加、確定、集計、補間を所有する。
-- Briefingで最大4,000 tickと初期sampleに必要な最大4,001件を予約し、予約失敗を発進前に返す。
+- 記録は飛行時間に応じて伸長し、tick数の上限を設けない。確保失敗はCapacityExceededとして返し、飛行をFatalSimulationErrorで確定する。
 - 記録を循環上書きしたり、容量不足でphysicsを間引いたりしない。
+- schema 12以前のheaderは設定した最大tick数を保持し、その値と4,001件のsample上限を検証する。schema 13のheaderは最大tick数を持たない。
 
 - 初期sampleはtick 0であり、以降は成功した各固定tickを保存する。
 - input kは区間k→k+1へ適用する。

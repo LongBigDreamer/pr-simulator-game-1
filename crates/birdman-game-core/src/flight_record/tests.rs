@@ -7,7 +7,7 @@ use crate::{
 };
 use alloc::vec;
 
-fn header(maximum_flight_ticks: u64) -> FlightRecordHeader {
+fn header() -> FlightRecordHeader {
     FlightRecordHeader::try_new(
         SessionScenarioIdentity {
             aircraft_identity: [0; 32],
@@ -19,7 +19,6 @@ fn header(maximum_flight_ticks: u64) -> FlightRecordHeader {
             controller_identity: Some([3; 32]),
             seed: 17,
         },
-        maximum_flight_ticks,
         None,
     )
     .unwrap()
@@ -93,7 +92,7 @@ fn sample(
 fn finalized(samples: Vec<FlightRecordSample>) -> Result<FlightRecord, FlightRecordError> {
     let terminal = *samples.last().unwrap();
     FlightRecord::try_from_finalized_samples(
-        header(4),
+        header(),
         samples,
         FlightRecordFinalization {
             reason: SessionEndReason::TimeLimit,
@@ -108,15 +107,12 @@ fn finalized(samples: Vec<FlightRecordSample>) -> Result<FlightRecord, FlightRec
 }
 
 #[test]
-fn record_headers_enforce_bounded_capacity_and_current_tick_frequency() {
-    let identity = header(4).scenario;
+fn record_headers_enforce_current_tick_frequency_and_positive_versions() {
+    let identity = header().scenario;
     let mode = crate::ControlMode::Shared(crate::FbwAuthority::try_new(0.35).unwrap());
-    let identified = FlightRecordHeader::try_new(
-        identity,
-        4,
-        Some(crate::ControllerExecution::BuiltIn { mode }),
-    )
-    .unwrap();
+    let identified =
+        FlightRecordHeader::try_new(identity, Some(crate::ControllerExecution::BuiltIn { mode }))
+            .unwrap();
     assert_eq!(
         identified.scenario.controller_identity,
         identity.controller_identity
@@ -125,21 +121,15 @@ fn record_headers_enforce_bounded_capacity_and_current_tick_frequency() {
         identified.execution,
         Some(crate::ControllerExecution::BuiltIn { mode })
     );
-    assert_eq!(header(4).execution, None);
+    assert_eq!(header().execution, None);
     let external = crate::ControllerExecution::External {
         identity: [0; 32],
         requested_mode: mode,
     };
-    let identified = FlightRecordHeader::try_new(identity, 4, Some(external)).unwrap();
+    let identified = FlightRecordHeader::try_new(identity, Some(external)).unwrap();
     assert_eq!(identified.execution, Some(external));
     assert_eq!(external.builtin_mode(), None);
     assert_eq!(external.requested_mode(), mode);
-    for maximum in [0, MAX_FLIGHT_RECORD_TICKS as u64 + 1, u64::MAX] {
-        assert_eq!(
-            FlightRecordHeader::try_new(identity, maximum, None),
-            Err(FlightRecordError::InvalidHeader)
-        );
-    }
     for field in 0..4 {
         let mut invalid = identity;
         match field {
@@ -150,24 +140,20 @@ fn record_headers_enforce_bounded_capacity_and_current_tick_frequency() {
             _ => unreachable!(),
         }
         assert_eq!(
-            FlightRecordHeader::try_new(invalid, 4, None),
+            FlightRecordHeader::try_new(invalid, None),
             Err(FlightRecordError::InvalidHeader)
         );
     }
-    let mut invalid = header(4);
+    let mut invalid = header();
     invalid.physics_hz += 1;
     assert!(matches!(
         FlightRecord::try_new(invalid),
         Err(FlightRecordError::InvalidHeader)
     ));
-    for maximum in [1, MAX_FLIGHT_RECORD_TICKS as u64] {
-        let record = FlightRecord::try_new(header(maximum)).unwrap();
-        assert_eq!(record.sample_capacity, maximum as usize + 1);
-        assert!(record.samples.capacity() >= record.sample_capacity);
-        assert_eq!(record.sample_count(), 0);
-        assert!(record.finalization.is_none());
-        assert_eq!(record.summary(), Err(FlightRecordQueryError::EmptyRecord));
-    }
+    let record = FlightRecord::try_new(header()).unwrap();
+    assert_eq!(record.sample_count(), 0);
+    assert!(record.finalization.is_none());
+    assert_eq!(record.summary(), Err(FlightRecordQueryError::EmptyRecord));
 }
 
 #[test]
@@ -275,7 +261,7 @@ fn fractional_terminal_queries_preserve_micro_intervals_and_optional_angles() {
 
 #[test]
 fn finalization_is_atomic_and_rejects_repeat_or_mismatched_time() {
-    let mut record = FlightRecord::try_new(header(4)).unwrap();
+    let mut record = FlightRecord::try_new(header()).unwrap();
     assert_eq!(
         record.finalize(SessionEndReason::TimeLimit, 0, 0.0, None),
         Err(FlightRecordError::NotStarted)
@@ -283,7 +269,6 @@ fn finalization_is_atomic_and_rejects_repeat_or_mismatched_time() {
     record.samples.push(sample(0, 0.0, 0.0, 0.0, 0.0));
     let before = record.samples().to_vec();
     let original_header = record.header();
-    let capacity = record.sample_capacity;
     let storage = record.samples().as_ptr();
     assert_eq!(
         record.finalize(SessionEndReason::TimeLimit, 1, 0.0, None),
@@ -308,7 +293,6 @@ fn finalization_is_atomic_and_rejects_repeat_or_mismatched_time() {
         assert_eq!(record.samples(), before);
         assert_eq!(record.samples().as_ptr(), storage);
         assert_eq!(record.header(), original_header);
-        assert_eq!(record.sample_capacity, capacity);
         assert!(record.finalization().is_none());
     }
     record
@@ -329,7 +313,7 @@ fn finalization_is_atomic_and_rejects_repeat_or_mismatched_time() {
 fn public_finalization_preserves_fraction_endpoints_and_failure_priority() {
     let score = Some(DistanceScore::try_from_recorded(25.0, 0.0, 25.0).unwrap());
     for fraction in [0.0, -0.0, f64::from_bits(1), 0.5, 1.0_f64.next_down(), 1.0] {
-        let mut record = FlightRecord::try_new(header(4)).unwrap();
+        let mut record = FlightRecord::try_new(header()).unwrap();
         record.samples.push(sample(0, fraction, 0.0, 0.0, 0.0));
         let before = record.samples().to_vec();
         let storage = record.samples().as_ptr();
@@ -346,7 +330,7 @@ fn public_finalization_preserves_fraction_endpoints_and_failure_priority() {
     }
 
     let failure = TailFlightTickError::TickOverflow;
-    let mut record = FlightRecord::try_new(header(4)).unwrap();
+    let mut record = FlightRecord::try_new(header()).unwrap();
     assert_eq!(
         record.finalize_with_failure(SessionEndReason::TimeLimit, 0, f64::NAN, score, failure),
         Err(FlightRecordError::NotStarted)
@@ -524,8 +508,9 @@ fn whole_record_estimates_match_per_sample_estimates() {
 }
 
 #[test]
-fn whole_record_estimates_stay_fast_at_maximum_samples() {
-    let samples: Vec<_> = (0..MAX_FLIGHT_RECORD_SAMPLES as u64)
+fn whole_record_estimates_stay_fast_at_large_sample_counts() {
+    const SAMPLES: u64 = 20_001;
+    let samples: Vec<_> = (0..SAMPLES)
         .map(|tick| {
             let t = tick as f64 / 100.0;
             velocity_sample(
@@ -537,12 +522,12 @@ fn whole_record_estimates_stay_fast_at_maximum_samples() {
         })
         .collect();
     let record = FlightRecord::try_from_finalized_samples(
-        header(MAX_FLIGHT_RECORD_TICKS as u64),
+        header(),
         samples,
         FlightRecordFinalization {
-            reason: SessionEndReason::TimeLimit,
+            reason: SessionEndReason::WaterContact,
             disposition: FlightRecordDisposition::Complete,
-            terminal_tick: MAX_FLIGHT_RECORD_TICKS as u64,
+            terminal_tick: SAMPLES - 1,
             terminal_fraction: 0.0,
             score: None,
             failure: None,
@@ -556,19 +541,17 @@ fn whole_record_estimates_stay_fast_at_maximum_samples() {
     let started = std::time::Instant::now();
     let estimates = record.acceleration_estimates();
     let acceleration_elapsed = started.elapsed();
-    assert_eq!(estimates.len(), MAX_FLIGHT_RECORD_SAMPLES);
+    assert_eq!(estimates.len(), SAMPLES as usize);
     assert!(estimates.iter().all(|estimate| estimate.is_some()));
     assert!(
         acceleration_elapsed.as_secs() < 5,
         "whole-record acceleration estimates took {acceleration_elapsed:?}"
     );
-    let totals: Vec<f64> = (0..MAX_FLIGHT_RECORD_SAMPLES)
-        .map(|index| index as f64)
-        .collect();
+    let totals: Vec<f64> = (0..SAMPLES as usize).map(|index| index as f64).collect();
     let started = std::time::Instant::now();
     let derivatives = record.series_derivatives(&totals).unwrap();
     let derivative_elapsed = started.elapsed();
-    assert_eq!(derivatives.len(), MAX_FLIGHT_RECORD_SAMPLES);
+    assert_eq!(derivatives.len(), SAMPLES as usize);
     assert!(
         derivative_elapsed.as_secs() < 5,
         "whole-record series derivatives took {derivative_elapsed:?}"

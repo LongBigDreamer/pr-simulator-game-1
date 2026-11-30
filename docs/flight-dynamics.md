@@ -480,7 +480,7 @@ D_i=q_i S_{projected,i}\left(C_{D0}+\phi_i\frac{C_{L,i}^2}{\pi AR_s e}\right)
 - `advance_tail_flight_tick_with_contact`はfractional terminal sampleだけを返し、接触後のinteger-tick stateを公開・保存しない。
 - Result・graph・Replayは同じ終端sampleを参照する。
 
-- `TailFlightScenario::run`は100 Hzの機器非依存入力列を順に適用し、最初のWaterContactまたはTimeLimitで終了する。
+- `TailFlightScenario::run`は100 Hzの機器非依存入力列を順に適用し、最初のWaterContactまたはTimeLimitで終了する。ここでいうTimeLimitは入力列の終端であり、sessionの飛行自体にtick上限はない。飛行はWaterContact、操縦者による終了、シミュレーション失敗でのみ終了する。
 - Distance score v1は、発進course axisに対するdatumの符号付き水平変位projectionである。
 - 右向きcross-track変位と直線水平変位長を独立metricとし、軌跡長・CG移動・公式競技計測と区別する。
 - WaterContactではfractional terminal sample、TimeLimitでは最後の有効状態から採点して飛行を確定する。
@@ -492,9 +492,9 @@ D_i=q_i S_{projected,i}\left(C_{D0}+\phi_i\frac{C_{L,i}^2}{\pi AR_s e}\right)
 - 失速域を使用する場合は、その範囲を含む係数モデルを別途検証する。
 - native/WASM比較はscenario・tick入力列・許容差を事前に固定し、失敗結果へ許容差を事後適合させない。
 
-- CLIの`probe_hybrid_playability` exampleとapp回帰はTypical環境・既定seed・最大4000tickを使用する。
+- CLIの`probe_hybrid_playability` exampleはTypical環境・既定seed・独自の4000tick観測窓を使用し、窓の終端で飛行中の列を中断して確定する。app回帰は自然終端まで飛行する。
 - 通常列はNeutral、小pitch±0.05保持、100..109tickのfull nose-up pulse、pilot normalized±0.1への10tick移動とする。
-- Manual・Shared（authority 0.5）・Automaticの18列でWaterContact/TimeLimitによる自然終端を検査する。
+- Manual・Shared（authority 0.5）・Automaticの18列でWaterContactによる自然終端を検査する。
 - 追加列はfull pitch±1保持、pilot±1への100tick移動、1秒full nose-up pulseとする。
 - pilot移動後の`Hold`と、200tick以降も毎tick`Set(±1)`する列を区別し、合計39列でtyped failure、datum/CG alpha、q、速度、incidence、実身体位置、effective targetを観測する。
 - 連続`Set`は保護解除後の元target再適用、振動、早期適用範囲超過を検査する。

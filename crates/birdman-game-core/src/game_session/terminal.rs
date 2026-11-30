@@ -40,7 +40,6 @@ impl GameSession {
                             SessionLifecycle::Configured(after) => after.configuration == before.configuration
                                 && after.record.recorded_samples() == before.record.recorded_samples()
                                 && after.record.header() == before.record.header()
-                                && after.record.sample_limit() == before.record.sample_limit()
                                 && match after.phase {
                                     ConfiguredPhase::Result { result } => result.state == SessionTerminalState::TailTick(flight.state)
                                         && result.scenario == before.configuration.identity && result.failure.is_none()
@@ -107,7 +106,6 @@ impl<Configuration, Clock>
         ensures
             final(self).configuration == old(self).configuration,
             final(self).record.header() == old(self).record.header(),
-            final(self).record.sample_limit() == old(self).record.sample_limit(),
             final(self).record.recorded_samples() == old(self).record.recorded_samples(),
             match outcome {
                 Err(GameSessionError::Record(_)) => *final(self) == *old(self),

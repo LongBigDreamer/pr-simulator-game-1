@@ -144,7 +144,7 @@
 | 元failureを伴うscore失敗 | 元reason/failureを保持し、scoreをNoneとする |
 | score単独失敗 | Fatal Result、score None、failure Noneを保持する |
 | telemetry/append失敗 | previousを終端化し、finalize自体のRecord/Score errorを既定の優先順で返す |
-| 正常継続・TimeLimit・WaterContact | 同じreport・record・Resultのstate/stamp/metadataを転送する |
+| 正常継続・WaterContact | 同じreport・record・Resultのstate/stamp/metadataを転送する |
 
 - Record errorには入口owner保持、previousのFatal Result、append済みRunningがある。
 - append後のfinalize拒否へ一律の全Err不変を要求しない。

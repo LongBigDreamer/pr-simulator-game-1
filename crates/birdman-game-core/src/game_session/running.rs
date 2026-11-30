@@ -51,18 +51,10 @@ verus! {
     pub(crate) open spec fn report_phase<Clock>(
         phase: ConfiguredPhase<TailFlightTickState, SessionResult, Clock>,
         report: TailFlightTickReport,
-        maximum_ticks: u64,
     ) -> bool {
         match report.outcome() {
-            TailFlightTickOutcome::Advanced(next) => if next.tick_index() < maximum_ticks {
-                phase == ConfiguredPhase::Flight(ActiveFlight { state: next, execution: FlightExecution::Running })
-            } else {
-                match phase {
-                    ConfiguredPhase::Result { result } => result.state == SessionTerminalState::TailTick(next)
-                        && result.reason == SessionEndReason::TimeLimit && result.failure.is_none(),
-                    _ => false,
-                }
-            },
+            TailFlightTickOutcome::Advanced(next) =>
+                phase == ConfiguredPhase::Flight(ActiveFlight { state: next, execution: FlightExecution::Running }),
             TailFlightTickOutcome::WaterContact(sample) => match phase {
                 ConfiguredPhase::Result { result } => result.state == SessionTerminalState::TailWaterContact(sample)
                     && result.reason == SessionEndReason::WaterContact && result.failure.is_none(),
@@ -262,7 +254,6 @@ impl GameSession {
                 SessionLifecycle::Configured(before) => match final(self).lifecycle {
                     SessionLifecycle::Configured(after) => after.configuration == before.configuration
                         && after.record.header() == before.record.header()
-                        && after.record.sample_limit() == before.record.sample_limit()
                         && after.record.recorded_samples().take(before.record.recorded_samples().len() as int)
                             =~= before.record.recorded_samples()
                         && after.record.recorded_samples().len() <= before.record.recorded_samples().len() + 1
@@ -273,7 +264,7 @@ impl GameSession {
                                     #[trigger] evaluate.ensures((&before.configuration, previous, input), Ok(report))
                                     && #[trigger] telemetry.ensures((&before.configuration, report_physical_state(report)), Ok(reading))
                                     && recorded_report(before.record, after.record, report, reading)
-                                    && report_phase(after.phase, report, before.configuration.maximum_flight_ticks))
+                                    && report_phase(after.phase, report))
                                 && (outcome.is_ok() ==> match after.phase {
                                     ConfiguredPhase::Flight(flight) => flight.execution == FlightExecution::Running
                                         && after.record.latest_matches_tail_state(flight.state),
@@ -321,7 +312,6 @@ impl GameSession {
         let configured = self.configured_mut()?;
         configured.advance_tail_flight_tick(
             input,
-            configured.configuration.maximum_flight_ticks,
             configured.configuration.identity,
             evaluate,
             telemetry,
@@ -346,7 +336,6 @@ impl<Configuration, Clock>
         ensures
             final(self).configuration == old(self).configuration,
             final(self).record.header() == old(self).record.header(),
-            final(self).record.sample_limit() == old(self).record.sample_limit(),
             final(self).record.recorded_samples().take(old(self).record.recorded_samples().len() as int)
                 =~= old(self).record.recorded_samples(),
             final(self).record.recorded_samples().len() <= old(self).record.recorded_samples().len() + 1,
@@ -428,7 +417,7 @@ impl<Configuration, Clock>
                         #[trigger] evaluate.ensures((&old(self).configuration, previous, input), Ok(report))
                         && #[trigger] telemetry.ensures((&old(self).configuration, report_physical_state(report)), Ok(reading))
                         && recorded_report(old(self).record, final(self).record, report, reading)
-                        && report_phase(final(self).phase, report, maximum_ticks)),
+                        && report_phase(final(self).phase, report)),
                 _ => true,
             },
             match old(self).phase {
@@ -455,7 +444,6 @@ impl<Configuration, Clock>
     pub(super) fn advance_tail_flight_tick(
         &mut self,
         input: TailFlightTickInput,
-        maximum_ticks: u64,
         identity: SessionScenarioIdentity,
         evaluate: impl FnOnce(
             &Configuration,
@@ -554,31 +542,6 @@ impl<Configuration, Clock>
                     state: next,
                     execution: FlightExecution::Running,
                 });
-                if next.tick_index() >= maximum_ticks {
-                    let terminal = SessionTerminalState::TailTick(next);
-                    let score_result = score(&self.configuration, terminal);
-                    #[cfg(verus_only)]
-                    proof! {
-                        assert(score_contract.ensures((&before.configuration, terminal), score_result));
-                    }
-                    let finalized = self.finalize_terminal(
-                        SessionEndReason::TimeLimit,
-                        terminal,
-                        identity,
-                        None,
-                        None,
-                        score_result,
-                    );
-                    #[cfg(verus_only)]
-                    proof! {
-                        assert(recorded_report(before.record, self.record, report, telemetry));
-                        assert(exists|candidate: TailFlightTickReport, reading: FlightTelemetry|
-                            evaluation_contract.ensures((&before.configuration, previous, input), Ok(candidate))
-                            && telemetry_contract.ensures((&before.configuration, report_physical_state(candidate)), Ok(reading))
-                            && #[trigger] recorded_report(before.record, self.record, candidate, reading));
-                    }
-                    finalized?;
-                }
             }
             TailFlightTickOutcome::WaterContact(sample) => {
                 let boundary_event = match FlightRecordBoundaryEvent::from_tail_report(report) {
@@ -617,12 +580,12 @@ impl<Configuration, Clock>
                 evaluation_contract.ensures((&before.configuration, previous, input), Ok(candidate))
                 && telemetry_contract.ensures((&before.configuration, report_physical_state(candidate)), Ok(reading))
                 && #[trigger] recorded_report(before.record, self.record, candidate, reading));
-            assert(report_phase(self.phase, report, maximum_ticks));
+            assert(report_phase(self.phase, report));
             assert(exists|candidate: TailFlightTickReport, reading: FlightTelemetry|
                 evaluation_contract.ensures((&before.configuration, previous, input), Ok(candidate))
                 && telemetry_contract.ensures((&before.configuration, report_physical_state(candidate)), Ok(reading))
                 && #[trigger] recorded_report(before.record, self.record, candidate, reading)
-                && report_phase(self.phase, candidate, maximum_ticks));
+                && report_phase(self.phase, candidate));
         }
         Ok(())
     }

@@ -19,12 +19,9 @@ fn fixture_record(
         selected.definition().document().model_version,
     )
     .unwrap();
-    let header = FlightRecordHeader::try_new(
-        birdman_game_app::identity_for_selection(selection),
-        ticks,
-        None,
-    )
-    .unwrap();
+    let header =
+        FlightRecordHeader::try_new(birdman_game_app::identity_for_selection(selection), None)
+            .unwrap();
     let input = TailFlightTickInput::new(
         TailPilotIntent::try_new(0.0, 0.0).unwrap(),
         TailRateTarget::try_new(0.0, 0.0).unwrap(),

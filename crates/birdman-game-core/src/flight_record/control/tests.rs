@@ -144,7 +144,6 @@ fn header() -> crate::FlightRecordHeader {
             controller_identity: Some([1; 32]),
             seed: 0,
         },
-        4,
         None,
     )
     .unwrap()
@@ -314,50 +313,34 @@ fn restored_boundary_events_validate_time_recorded_shape_and_terminal_cause() {
     )
     .unwrap();
     assert_eq!(failed.terminal_sample(), record.terminal_sample());
-    let mut maximum_header = record.header();
-    maximum_header.maximum_flight_ticks = metadata.terminal_tick;
-    assert!(
-        crate::FlightRecord::try_from_finalized_samples(maximum_header, samples.clone(), metadata)
-            .is_err()
-    );
-    let mut maximum_record = crate::FlightRecord::try_new(maximum_header).unwrap();
+    let mut boundary_record = crate::FlightRecord::try_new(record.header()).unwrap();
     let previous =
         initial(-10.5).with_wing_bending_factor(WingBendingFactor::try_new(0.01).unwrap());
-    maximum_record
+    boundary_record
         .begin_tail(previous, telemetry(previous.flight_state()), None, None)
         .unwrap();
     let advanced = deforming_report(previous, 1.0);
     let TailFlightTickOutcome::Advanced(next) = advanced.outcome() else {
         panic!("expected an airborne interval");
     };
-    maximum_record
+    boundary_record
         .append_tail_report(advanced, telemetry(next.flight_state()))
         .unwrap();
     let event = metadata.boundary_event.unwrap();
-    assert_eq!(
-        maximum_record.finalize_with_boundary_event(
+    boundary_record
+        .finalize_with_boundary_event(
             metadata.reason,
             metadata.terminal_tick,
             metadata.terminal_fraction,
             None,
-            event
-        ),
-        Err(crate::FlightRecordError::FinalizationMismatch)
-    );
-    assert!(maximum_record.finalization().is_none());
-    maximum_record
-        .finalize(
-            crate::SessionEndReason::TimeLimit,
-            next.tick_index(),
-            0.0,
-            None,
+            event,
         )
         .unwrap();
     assert!(
         crate::FlightRecord::try_from_finalized_samples(
-            maximum_header,
-            maximum_record.samples().to_vec(),
-            maximum_record.finalization().unwrap()
+            record.header(),
+            boundary_record.samples().to_vec(),
+            boundary_record.finalization().unwrap()
         )
         .is_ok()
     );
@@ -899,7 +882,6 @@ fn public_record_operations_preserve_telemetry_finite_domain_and_rejection_state
             }
             let accepted = value.is_finite() && !((field == 1 || field == 2) && value < 0.0);
             let mut record = crate::FlightRecord::try_new(header()).unwrap();
-            let capacity = record.sample_capacity;
             let begun = record.begin_tail(initial, supplied, None, None);
             assert_eq!(
                 begun.is_ok(),
@@ -911,7 +893,6 @@ fn public_record_operations_preserve_telemetry_finite_domain_and_rejection_state
                 assert_eq!(begun, Err(crate::FlightRecordError::InvalidTelemetry));
                 assert!(record.samples().is_empty());
                 assert_eq!(record.header(), header());
-                assert_eq!(record.sample_capacity, capacity);
                 assert_eq!(record.finalization(), None);
                 record
                     .begin_tail(initial, telemetry(initial.flight_state()), None, None)
@@ -930,7 +911,6 @@ fn public_record_operations_preserve_telemetry_finite_domain_and_rejection_state
                 assert_eq!(record.samples(), before);
             }
             assert_eq!(record.header(), header());
-            assert_eq!(record.sample_capacity, capacity);
             assert_eq!(record.finalization(), None);
         }
     }

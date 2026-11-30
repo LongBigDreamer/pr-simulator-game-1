@@ -18,7 +18,7 @@ fn prepared_launch_projection_is_read_only_and_preserves_the_retry_initial_state
     assert_eq!(session.prepared_launch_state(), None);
     session.open_setup().unwrap();
     assert_eq!(session.prepared_launch_state(), None);
-    let configuration = configuration(4);
+    let configuration = configuration();
     let initial = configuration.initial_state();
     session.prepare_flight(configuration).unwrap();
     let preparing = session.snapshot();
@@ -62,22 +62,26 @@ fn prepared_launch_projection_is_read_only_and_preserves_the_retry_initial_state
     assert_eq!(session.prepared_launch_state(), None);
 }
 
-fn configuration(maximum_ticks: u64) -> GameSessionConfiguration {
-    configuration_with_profile(maximum_ticks, crate::tail_control::test_profile(0.5, 0.5))
+fn configuration() -> GameSessionConfiguration {
+    configuration_with_profile(crate::tail_control::test_profile(0.5, 0.5))
 }
 
-fn configuration_with_profile(
-    maximum_ticks: u64,
+fn configuration_with_profile(profile: crate::TailControlProfile) -> GameSessionConfiguration {
+    configuration_with_profile_at(profile, 10.5)
+}
+
+fn configuration_with_profile_at(
     profile: crate::TailControlProfile,
+    altitude_m: f64,
 ) -> GameSessionConfiguration {
     let definition = TestAircraft::try_new().unwrap();
     let surfaces = definition.surfaces().unwrap();
     let trim = definition.trim().unwrap();
     let ground = trim
-        .initial_state_for_ground_launch(NedPoint::try_new(0.0, 0.0, -10.5).unwrap(), 0.0)
+        .initial_state_for_ground_launch(NedPoint::try_new(0.0, 0.0, -altitude_m).unwrap(), 0.0)
         .unwrap();
     let launch = CompositeCgLaunchConditions::try_new(
-        NedPoint::try_new(0.0, 0.0, -10.5).unwrap(),
+        NedPoint::try_new(0.0, 0.0, -altitude_m).unwrap(),
         NedVector::try_new(
             TestAircraft::TRIM_AIRSPEED_MPS * libm::cos(trim.gamma_rad()),
             0.0,
@@ -120,22 +124,23 @@ fn configuration_with_profile(
         controller_identity: Some([7; 32]),
         seed: 0x5eed,
     };
-    GameSessionConfiguration::try_new_tail(scenario, ControlMode::Manual, maximum_ticks, identity)
-        .unwrap()
+    GameSessionConfiguration::try_new_tail(scenario, ControlMode::Manual, identity).unwrap()
 }
 
-fn session(maximum_ticks: u64) -> GameSession {
+fn session() -> GameSession {
+    session_with_configuration(configuration())
+}
+
+fn session_with_configuration(configuration: GameSessionConfiguration) -> GameSession {
     let mut session = GameSession::new();
     session.open_setup().unwrap();
-    session
-        .prepare_flight(configuration(maximum_ticks))
-        .unwrap();
+    session.prepare_flight(configuration).unwrap();
     session.mark_briefing_ready().unwrap();
     session
 }
 
 fn finalized_demo_record() -> crate::FlightRecord {
-    let mut demo = session(3);
+    let mut demo = session();
     demo.start_countdown(1).unwrap();
     demo.observe_countdown(demo.countdown_token().unwrap(), 1.0, true)
         .unwrap();
@@ -160,7 +165,7 @@ fn flight_progress_is_read_only_and_unavailable_outside_live_phases() {
     assert_eq!(session.flight_progress(), Ok(None));
     session.open_setup().unwrap();
     assert_eq!(session.flight_progress(), Ok(None));
-    session.prepare_flight(configuration(4)).unwrap();
+    session.prepare_flight(configuration()).unwrap();
     assert_eq!(session.flight_progress(), Ok(None));
     session.mark_briefing_ready().unwrap();
     session.start_countdown(1).unwrap();
@@ -206,8 +211,7 @@ fn lifecycle_rejects_unavailable_transitions_and_launches_once() {
         Ok(CountdownProgress::Ignored)
     );
     session.open_setup().unwrap();
-    session.prepare_flight(configuration(100)).unwrap();
-    let sample_storage = session.flight_record().unwrap().samples().as_ptr();
+    session.prepare_flight(configuration()).unwrap();
     session.mark_briefing_ready().unwrap();
     assert_eq!(
         session.start_countdown(0),
@@ -233,7 +237,6 @@ fn lifecycle_rejects_unavailable_transitions_and_launches_once() {
     );
     assert_eq!(session.snapshot().phase(), SessionPhase::FlightRunning);
     let record = session.flight_record().unwrap();
-    assert_eq!(record.samples().as_ptr(), sample_storage);
     assert_eq!(record.sample_count(), 1);
     assert_eq!(record.sample(0).unwrap().tick_index, 0);
     assert!(!record.sample(0).unwrap().controls.has_input());
@@ -246,7 +249,7 @@ fn lifecycle_rejects_unavailable_transitions_and_launches_once() {
 
 #[test]
 fn countdown_uses_irregular_elapsed_deltas_and_rejects_invalid_clock_observations() {
-    let mut current = session(100);
+    let mut current = session();
     current.start_countdown(3).unwrap();
     let token = current.countdown_token().unwrap();
     for (elapsed, remaining_seconds) in [(0.15, 3), (0.65, 3), (0.0, 3), (0.2, 2), (1.75, 1)] {
@@ -280,7 +283,7 @@ fn countdown_uses_irregular_elapsed_deltas_and_rejects_invalid_clock_observation
 
 #[test]
 fn countdown_token_cancellation_preserves_preparation_and_rejects_obsolete_attempts() {
-    let mut current = session(100);
+    let mut current = session();
     let initial = current.prepared_launch_state();
     let identity = current.configuration_identity();
     let header = current.flight_record().unwrap().header();
@@ -331,7 +334,7 @@ fn countdown_token_cancellation_preserves_preparation_and_rejects_obsolete_attem
 
 #[test]
 fn countdown_attempt_token_does_not_wrap_or_reuse_an_obsolete_token() {
-    let mut current = session(100);
+    let mut current = session();
     current.countdown_token = u32::MAX;
     let before = current.snapshot();
     assert_eq!(
@@ -344,7 +347,7 @@ fn countdown_attempt_token_does_not_wrap_or_reuse_an_obsolete_token() {
 
 #[test]
 fn countdown_elapsed_addition_overflow_retains_the_previous_valid_observation() {
-    let mut current = session(100);
+    let mut current = session();
     current.start_countdown(u32::MAX).unwrap();
     let token = current.countdown_token().unwrap();
     current.observe_countdown(token, 3000.0, true).unwrap();
@@ -361,7 +364,7 @@ fn countdown_elapsed_addition_overflow_retains_the_previous_valid_observation() 
 
 #[test]
 fn countdown_preserves_clock_validation_order_and_large_duration_inputs() {
-    let mut current = session(100);
+    let mut current = session();
     current.start_countdown(3).unwrap();
     let token = current.countdown_token().unwrap();
     let before = current.snapshot();
@@ -401,7 +404,7 @@ fn countdown_owner_orders_callbacks_and_launches_only_once() {
         Ok(CountdownProgress::Ignored)
     );
     current.open_setup().unwrap();
-    let configuration = configuration(100);
+    let configuration = configuration();
     let identity = configuration.identity;
     let initial = configuration.initial_state();
     let reading = configuration.scenario.initial_telemetry();
@@ -464,7 +467,7 @@ fn countdown_owner_orders_callbacks_and_launches_only_once() {
 
 #[test]
 fn countdown_nanosecond_boundary_and_record_start_failure_preserve_commit_order() {
-    let mut current = session(100);
+    let mut current = session();
     current.start_countdown(3).unwrap();
     let token = current.countdown_token().unwrap();
     assert_eq!(
@@ -536,7 +539,7 @@ fn attract_plays_an_independent_finalized_record_and_returns_to_title() {
     assert_eq!(session.snapshot(), SessionSnapshot::Title);
     assert!(session.flight_record().is_none());
     session.open_setup().unwrap();
-    session.prepare_flight(configuration(100)).unwrap();
+    session.prepare_flight(configuration()).unwrap();
     session.mark_briefing_ready().unwrap();
     session.start_countdown(1).unwrap();
     session
@@ -562,7 +565,7 @@ fn attract_plays_an_independent_finalized_record_and_returns_to_title() {
 
 #[test]
 fn abort_from_paused_flight_finalizes_the_last_valid_tick() {
-    let mut session = session(100);
+    let mut session = session();
     session.start_countdown(1).unwrap();
     session
         .observe_countdown(session.countdown_token().unwrap(), 1.0, true)
@@ -589,7 +592,7 @@ fn abort_from_paused_flight_finalizes_the_last_valid_tick() {
 
 #[test]
 fn result_seconds_queries_are_pure_without_enabling_playback_commands() {
-    let mut session = session(3);
+    let mut session = session();
     session.start_countdown(1).unwrap();
     session
         .observe_countdown(session.countdown_token().unwrap(), 1.0, true)
@@ -599,6 +602,7 @@ fn result_seconds_queries_are_pure_without_enabling_playback_commands() {
             .advance_fixture_tick(neutral_input(&session))
             .unwrap();
     }
+    session.abort_flight().unwrap();
     let before = session.snapshot();
     let clock = session.playback_clock();
     let record = session.flight_record().unwrap();
@@ -665,7 +669,7 @@ fn seconds_queries_reject_phases_without_a_finalized_result() {
     assert_rejected(&session);
     session.open_setup().unwrap();
     assert_rejected(&session);
-    session.prepare_flight(configuration(100)).unwrap();
+    session.prepare_flight(configuration()).unwrap();
     assert_rejected(&session);
     session.mark_briefing_ready().unwrap();
     assert_rejected(&session);
@@ -681,7 +685,7 @@ fn seconds_queries_reject_phases_without_a_finalized_result() {
 
 #[test]
 fn replay_phase_retains_the_immutable_result_and_record() {
-    let mut session = session(100);
+    let mut session = session();
     session.start_countdown(1).unwrap();
     session
         .observe_countdown(session.countdown_token().unwrap(), 1.0, true)
@@ -766,7 +770,7 @@ fn replay_phase_retains_the_immutable_result_and_record() {
 
 #[test]
 fn archived_record_opens_replay_from_title_and_returns_without_result() {
-    let mut source = session(100);
+    let mut source = session();
     source.start_countdown(1).unwrap();
     source
         .observe_countdown(source.countdown_token().unwrap(), 1.0, true)
@@ -813,7 +817,7 @@ fn archived_record_opens_replay_from_title_and_returns_without_result() {
     assert!(source.configuration_identity().is_none());
 
     viewer.open_setup().unwrap();
-    viewer.prepare_flight(configuration(100)).unwrap();
+    viewer.prepare_flight(configuration()).unwrap();
     viewer.mark_briefing_ready().unwrap();
     viewer.start_countdown(1).unwrap();
     viewer
@@ -840,8 +844,8 @@ fn archived_record_opens_replay_from_title_and_returns_without_result() {
 }
 
 #[test]
-fn time_limit_finalizes_once_and_retry_restores_identical_configuration() {
-    let mut session = session(2);
+fn flight_continues_past_any_tick_count_and_retry_restores_identical_configuration() {
+    let mut session = session();
     let identity = session.configuration_identity().unwrap();
     session.start_countdown(1).unwrap();
     session
@@ -850,12 +854,13 @@ fn time_limit_finalizes_once_and_retry_restores_identical_configuration() {
     session
         .advance_fixture_tick(neutral_input(&session))
         .unwrap();
-    let result = session
+    let running = session
         .advance_fixture_tick(neutral_input(&session))
-        .unwrap()
-        .result()
         .unwrap();
-    assert_eq!(result.reason, SessionEndReason::TimeLimit);
+    assert_eq!(running.phase(), SessionPhase::FlightRunning);
+    assert!(running.result().is_none());
+    let result = session.abort_flight().unwrap().result().unwrap();
+    assert_eq!(result.reason, SessionEndReason::ManualAbort);
     assert_eq!(result.scenario, identity);
     assert!(matches!(result.state, SessionTerminalState::TailTick(_)));
     let record = session.flight_record().unwrap();
@@ -864,7 +869,7 @@ fn time_limit_finalizes_once_and_retry_restores_identical_configuration() {
     assert!(record.sample(2).unwrap().controls.has_input());
     assert_eq!(
         record.finalization().unwrap().disposition,
-        crate::FlightRecordDisposition::Complete
+        crate::FlightRecordDisposition::Interrupted
     );
     assert_eq!(
         session.abort_flight(),
@@ -878,23 +883,58 @@ fn time_limit_finalizes_once_and_retry_restores_identical_configuration() {
 }
 
 #[test]
-fn failed_retry_reservation_preserves_result_record_and_replay_until_retry_succeeds() {
-    let mut session = session(2);
+fn flight_from_high_altitude_passes_the_former_limit_and_ends_by_water_contact() {
+    let mut session = session_with_configuration(configuration_with_profile_at(
+        crate::tail_control::test_profile(0.5, 0.5),
+        20.0,
+    ));
     session.start_countdown(1).unwrap();
     session
         .observe_countdown(session.countdown_token().unwrap(), 1.0, true)
         .unwrap();
+    // The former limit finalised every flight at 4,000 ticks (40 s). No
+    // launch from the platform (about 11 m) can cross it: the longest
+    // measured platform flight is 26.8 s, so the altitude is injected here
+    // at the core level only and the platform itself is unchanged. A neutral
+    // glide needs 19 m to cross the former limit (18 m ends by water contact
+    // first); 20 m keeps a small margin and still ends by water contact.
+    for _ in 0..4_001 {
+        session
+            .advance_fixture_tick(neutral_input(&session))
+            .unwrap();
+    }
+    assert_eq!(session.snapshot().phase(), SessionPhase::FlightRunning);
+    assert!(session.snapshot().result().is_none());
     while session.snapshot().phase() != SessionPhase::Result {
         session
             .advance_fixture_tick(neutral_input(&session))
             .unwrap();
     }
+    let result = session.snapshot().result().unwrap();
+    assert_eq!(result.reason, SessionEndReason::WaterContact);
+    let record = session.flight_record().unwrap();
+    assert!(record.sample_count() > 4_001);
+}
+
+#[test]
+fn failed_retry_reservation_preserves_result_record_and_replay_until_retry_succeeds() {
+    let mut session = session();
+    session.start_countdown(1).unwrap();
+    session
+        .observe_countdown(session.countdown_token().unwrap(), 1.0, true)
+        .unwrap();
+    session
+        .advance_fixture_tick(neutral_input(&session))
+        .unwrap();
+    session
+        .advance_fixture_tick(neutral_input(&session))
+        .unwrap();
+    session.abort_flight().unwrap();
     let snapshot = session.snapshot();
     let configuration = &session.configured().unwrap().configuration;
     let initial_state = configuration.initial_state();
     let scenario = configuration.scenario;
     let mode = configuration.execution;
-    let maximum_ticks = configuration.maximum_flight_ticks;
     let record = session.flight_record().unwrap();
     let header = record.header();
     let samples = record.samples().to_vec();
@@ -915,7 +955,6 @@ fn failed_retry_reservation_preserves_result_record_and_replay_until_retry_succe
         let retained_configuration = &session.configured().unwrap().configuration;
         assert_eq!(retained_configuration.scenario, scenario);
         assert_eq!(retained_configuration.execution, mode);
-        assert_eq!(retained_configuration.maximum_flight_ticks, maximum_ticks);
         assert_eq!(retained_configuration.initial_state(), initial_state);
         let retained_record = session.flight_record().unwrap();
         assert_eq!(retained_record.header(), header);
@@ -936,7 +975,6 @@ fn failed_retry_reservation_preserves_result_record_and_replay_until_retry_succe
     let retried_configuration = &session.configured().unwrap().configuration;
     assert_eq!(retried_configuration.scenario, scenario);
     assert_eq!(retried_configuration.execution, mode);
-    assert_eq!(retried_configuration.maximum_flight_ticks, maximum_ticks);
     assert!(session.snapshot().result().is_none());
     session.start_countdown(1).unwrap();
     session
@@ -947,14 +985,14 @@ fn failed_retry_reservation_preserves_result_record_and_replay_until_retry_succe
 
 #[test]
 fn invalid_retry_does_not_request_record_storage() {
-    let mut replay = session(2);
+    let mut replay = session();
     replay.start_countdown(1).unwrap();
     replay
         .observe_countdown(replay.countdown_token().unwrap(), 1.0, true)
         .unwrap();
     replay.abort_flight().unwrap();
     replay.enter_replay().unwrap();
-    for mut session in [GameSession::new(), session(2), replay] {
+    for mut session in [GameSession::new(), session(), replay] {
         let snapshot = session.snapshot();
         let record_storage = session
             .flight_record()
@@ -975,7 +1013,7 @@ fn invalid_retry_does_not_request_record_storage() {
 
 #[test]
 fn hybrid_flight_reaches_contact_result_without_skipping_terminal_state() {
-    let mut session = session(4_000);
+    let mut session = session();
     session.start_countdown(1).unwrap();
     session
         .observe_countdown(session.countdown_token().unwrap(), 1.0, true)
@@ -1032,13 +1070,13 @@ fn hybrid_flight_reaches_contact_result_without_skipping_terminal_state() {
 fn briefing_cancellation_releases_the_sealed_configuration_for_setup() {
     let mut session = GameSession::new();
     session.open_setup().unwrap();
-    session.prepare_flight(configuration(100)).unwrap();
+    session.prepare_flight(configuration()).unwrap();
     assert_eq!(session.snapshot().phase(), SessionPhase::BriefingPreparing);
     session.cancel_briefing().unwrap();
     assert_eq!(session.snapshot().phase(), SessionPhase::FlightSetup);
     assert!(session.snapshot().result().is_none());
     assert!(session.mark_briefing_ready().is_err());
-    session.prepare_flight(configuration(100)).unwrap();
+    session.prepare_flight(configuration()).unwrap();
     session.mark_briefing_ready().unwrap();
     session.open_setup().unwrap();
     assert_eq!(session.snapshot().phase(), SessionPhase::FlightSetup);
@@ -1046,7 +1084,7 @@ fn briefing_cancellation_releases_the_sealed_configuration_for_setup() {
 
 #[test]
 fn rejects_incomplete_resolved_model_version_identity() {
-    let scenario = configuration(100).scenario;
+    let scenario = configuration().scenario;
     let invalid_identity = SessionScenarioIdentity {
         aircraft_identity: [0; 32],
         catalog_version: 1,
@@ -1059,12 +1097,7 @@ fn rejects_incomplete_resolved_model_version_identity() {
     };
 
     assert!(matches!(
-        GameSessionConfiguration::try_new_tail(
-            scenario,
-            ControlMode::Manual,
-            100,
-            invalid_identity,
-        ),
+        GameSessionConfiguration::try_new_tail(scenario, ControlMode::Manual, invalid_identity,),
         Err(GameSessionError::InvalidModelVersion)
     ));
 }
@@ -1073,7 +1106,7 @@ fn rejects_incomplete_resolved_model_version_identity() {
 fn briefing_failure_is_typed_retryable_and_never_creates_result() {
     let mut session = GameSession::new();
     session.open_setup().unwrap();
-    session.prepare_flight(configuration(100)).unwrap();
+    session.prepare_flight(configuration()).unwrap();
     session
         .fail_briefing(super::BriefingFailure::AssetUnavailable)
         .unwrap();
@@ -1111,21 +1144,15 @@ fn briefing_record_factory_preserves_the_owner_on_failure_and_receives_the_seale
     let requested_mode = ControlMode::Shared(crate::FbwAuthority::try_new(0.5).unwrap());
     let effective_mode = ControlMode::Shared(crate::FbwAuthority::try_new(0.8).unwrap());
     let configure = || {
-        let prepared = configuration_with_profile(100, profile);
-        GameSessionConfiguration::try_new_tail(
-            prepared.scenario,
-            requested_mode,
-            100,
-            prepared.identity,
-        )
-        .unwrap()
+        let prepared = configuration_with_profile(profile);
+        GameSessionConfiguration::try_new_tail(prepared.scenario, requested_mode, prepared.identity)
+            .unwrap()
     };
     let sealed = configure();
     assert!(matches!(
         GameSessionConfiguration::try_new_external(
             sealed.scenario,
             requested_mode,
-            100,
             sealed.identity,
         ),
         Err(GameSessionError::InvalidControllerExecution)
@@ -1138,7 +1165,7 @@ fn briefing_record_factory_preserves_the_owner_on_failure_and_receives_the_seale
     );
     let identity = sealed.identity;
     let initial = sealed.initial_state();
-    let header = crate::FlightRecordHeader::try_new(identity, 100, Some(sealed.execution)).unwrap();
+    let header = crate::FlightRecordHeader::try_new(identity, Some(sealed.execution)).unwrap();
     let attract_storage = session.attract_record.as_ref().unwrap().samples().as_ptr();
     let setup = session.snapshot();
     assert_eq!(

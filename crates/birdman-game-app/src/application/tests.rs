@@ -12,7 +12,7 @@ fn execute(application: &mut ApplicationSession, command: SessionCommand) {
 }
 
 fn prepared() -> ApplicationSession {
-    let mut application = ApplicationSession::new(ControlMode::Manual, 3, 42);
+    let mut application = ApplicationSession::new(ControlMode::Manual, 42);
     execute(&mut application, SessionCommand::OpenSetup {});
     execute(
         &mut application,
@@ -51,7 +51,7 @@ fn registered_live_records_interval_initial_coefficients_and_restores_them_on_re
         ControlMode::Automatic,
         ControlMode::Shared(birdman_game_core::FbwAuthority::try_new(0.2).unwrap()),
     ] {
-        let mut application = ApplicationSession::new(mode, 3, 42);
+        let mut application = ApplicationSession::new(mode, 42);
         execute(&mut application, SessionCommand::OpenSetup {});
         execute(&mut application, SessionCommand::Prepare {});
         let initial = application.core_session().prepared_launch_state().unwrap();
@@ -74,6 +74,7 @@ fn registered_live_records_interval_initial_coefficients_and_restores_them_on_re
             assert_eq!(sample.wing_bending_factor, Some(expected));
             airspeed = sample.telemetry.airspeed_mps;
         }
+        execute(&mut application, SessionCommand::Abort {});
         let record = application.core_session().flight_record().unwrap();
         let document = TailFlightRecordDocument::from_record(
             record,
@@ -195,7 +196,7 @@ fn public_defaults_and_live_selection_use_the_selected_controller_authority() {
         ),
         (ControlMode::Automatic, AssistanceLevel::Strong),
     ] {
-        let mut explicit = ApplicationSession::new(mode, 3, 42);
+        let mut explicit = ApplicationSession::new(mode, 42);
         let mut document = crate::SelectedController::bundled()
             .unwrap()
             .document()
@@ -268,7 +269,7 @@ fn public_defaults_and_live_selection_use_the_selected_controller_authority() {
 fn archive_owner_preserves_saved_settings_text_and_player_selection_without_reintegration() {
     use birdman_game_format::{DifficultyPreset, HudCue, TailFlightRecordDocument};
     for custom in [false, true] {
-        let mut source = ApplicationSession::new(ControlMode::Manual, 2, 42);
+        let mut source = ApplicationSession::new(ControlMode::Manual, 42);
         execute(&mut source, SessionCommand::OpenSetup {});
         execute(
             &mut source,
@@ -290,6 +291,7 @@ fn archive_owner_preserves_saved_settings_text_and_player_selection_without_rein
         for _ in 0..2 {
             source.advance_tail_flight_tick(neutral()).unwrap();
         }
+        execute(&mut source, SessionCommand::Abort {});
         let mut document = TailFlightRecordDocument::from_record(
             source.core_session().flight_record().unwrap(),
             source.difficulty(),
@@ -372,7 +374,7 @@ fn archive_owner_preserves_saved_settings_text_and_player_selection_without_rein
 
 #[test]
 fn exhausted_record_source_ids_keep_domain_execution_available() {
-    let mut application = ApplicationSession::new(ControlMode::Manual, 3, 42);
+    let mut application = ApplicationSession::new(ControlMode::Manual, 42);
     application.record_source_id = Some(RecordSourceId(u64::MAX));
     execute(&mut application, SessionCommand::OpenSetup {});
     assert_eq!(
@@ -434,6 +436,7 @@ fn canonical_record_effects_keep_clock_results_record_content_and_classified_fai
     for _ in 0..3 {
         application.advance_tail_flight_tick(neutral()).unwrap();
     }
+    execute(&mut application, SessionCommand::Abort {});
     execute(&mut application, SessionCommand::EnterReplay {});
     let record = application.core_session().playback_record().unwrap();
     let samples = record.samples().to_vec();
@@ -872,10 +875,11 @@ fn finalized_result_replay_retry_and_rejected_tick_keep_the_same_core_contract()
     for _tick in 0..3 {
         application.advance_tail_flight_tick(neutral()).unwrap();
     }
+    execute(&mut application, SessionCommand::Abort {});
     let terminal = application.core_session().snapshot();
     assert_eq!(
         terminal.result().unwrap().reason,
-        SessionEndReason::TimeLimit
+        SessionEndReason::ManualAbort
     );
     let count = application
         .core_session()
@@ -1002,7 +1006,7 @@ fn display_settings_are_admitted_on_title_setup_pause_and_replay() {
         saturation: 1.5,
         ..Default::default()
     };
-    let mut application = ApplicationSession::new(ControlMode::Manual, 3, 42);
+    let mut application = ApplicationSession::new(ControlMode::Manual, 42);
     assert_eq!(application.display_settings(), DisplaySettings::default());
     execute(
         &mut application,
@@ -1645,6 +1649,7 @@ fn replay_playback_resumes_only_after_every_external_cause_recovers() {
     for _ in 0..3 {
         application.advance_tail_flight_tick(neutral()).unwrap();
     }
+    execute(&mut application, SessionCommand::Abort {});
     execute(&mut application, SessionCommand::EnterReplay {});
     application
         .execute_record(RecordCommand::ToggleReplayPlaying {})
@@ -1681,6 +1686,7 @@ fn manually_paused_replay_does_not_resume_on_availability_recovery() {
     for _ in 0..3 {
         application.advance_tail_flight_tick(neutral()).unwrap();
     }
+    execute(&mut application, SessionCommand::Abort {});
     execute(&mut application, SessionCommand::EnterReplay {});
     application
         .execute_record(RecordCommand::ToggleReplayPlaying {})

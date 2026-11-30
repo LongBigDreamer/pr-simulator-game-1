@@ -21,21 +21,12 @@ pub use control::{
     FlightRecordControls, FlightRecordTailInput,
 };
 
-/// Maximum configured physical flight ticks in the initial record implementation.
-#[cfg_attr(verus_only, verus_verify)]
-pub const MAX_FLIGHT_RECORD_TICKS: usize = 4_000;
-
-/// Maximum sample count includes tick zero and the configured maximum integer tick.
-pub const MAX_FLIGHT_RECORD_SAMPLES: usize = MAX_FLIGHT_RECORD_TICKS + 1;
-
 /// Immutable simulation and asset identity recorded for a flight.
 #[cfg_attr(verus_only, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FlightRecordHeader {
     /// Versioned scenario and model identity.
     pub scenario: SessionScenarioIdentity,
-    /// Maximum number of fixed physics ticks permitted for this flight.
-    pub maximum_flight_ticks: u64,
     /// Physics frequency in samples per second.
     pub physics_hz: u32,
     /// Known builtin or external execution; absence preserves unknown legacy metadata.
@@ -46,22 +37,20 @@ impl FlightRecordHeader {
     /// Creates a header within the core tick and version metadata contracts.
     #[cfg_attr(verus_only, verus_verify(dual_spec))]
     #[cfg_attr(verus_only, verus_spec(
-        ensures match Self::try_new(scenario, maximum_flight_ticks, execution) {
-            Ok(header) => header == (Self { scenario, maximum_flight_ticks, physics_hz: crate::PHYSICS_HZ, execution })
+        ensures match Self::try_new(scenario, execution) {
+            Ok(header) => header == (Self { scenario, physics_hz: crate::PHYSICS_HZ, execution })
                 && header.valid(),
             Err(error) => error == FlightRecordError::InvalidHeader
-                && !(Self { scenario, maximum_flight_ticks, physics_hz: crate::PHYSICS_HZ, execution }).valid(),
+                && !(Self { scenario, physics_hz: crate::PHYSICS_HZ, execution }).valid(),
         },
-        returns Self::try_new(scenario, maximum_flight_ticks, execution),
+        returns Self::try_new(scenario, execution),
     ))]
     pub const fn try_new(
         scenario: SessionScenarioIdentity,
-        maximum_flight_ticks: u64,
         execution: Option<crate::ControllerExecution>,
     ) -> Result<Self, FlightRecordError> {
         let header = Self {
             scenario,
-            maximum_flight_ticks,
             physics_hz: crate::PHYSICS_HZ,
             execution,
         };
@@ -75,9 +64,7 @@ impl FlightRecordHeader {
     #[cfg_attr(verus_only, verus_verify(dual_spec))]
     #[cfg_attr(verus_only, verus_spec(returns self.is_valid()))]
     const fn is_valid(self) -> bool {
-        self.maximum_flight_ticks > 0
-            && self.maximum_flight_ticks <= MAX_FLIGHT_RECORD_TICKS as u64
-            && self.physics_hz == crate::PHYSICS_HZ
+        self.physics_hz == crate::PHYSICS_HZ
             && self.scenario.catalog_version > 0
             && self.scenario.scenario_version > 0
             && self.scenario.aircraft_model_version > 0
@@ -114,7 +101,7 @@ pub struct FlightRecordSample {
 #[cfg_attr(verus_only, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlightRecordDisposition {
-    /// The configured flight reached water contact or its time limit.
+    /// The flight reached water contact (legacy records may hold a time limit).
     Complete,
     /// The pilot explicitly terminated the flight.
     Interrupted,
@@ -232,7 +219,8 @@ impl core::fmt::Display for FlightRecordQueryError {
 
 impl core::error::Error for FlightRecordQueryError {}
 
-/// Bounded flight samples with capacity reserved before simulation begins.
+/// Flight samples recorded from simulation start; the buffer grows with
+/// flight duration and imposes no tick limit.
 ///
 /// Storage updates require the public domain validation methods.
 ///
@@ -258,9 +246,9 @@ verus! {
 
         /// Exposes the error classification of the same executable header constructor.
         pub proof fn construction_error_is_invalid_header(
-            scenario: SessionScenarioIdentity, maximum_flight_ticks: u64, execution: Option<crate::ControllerExecution>,
+            scenario: SessionScenarioIdentity, execution: Option<crate::ControllerExecution>,
         )
-            ensures match Self::try_new(scenario, maximum_flight_ticks, execution) {
+            ensures match Self::try_new(scenario, execution) {
                 Err(error) => error == FlightRecordError::InvalidHeader,
                 Ok(_) => true,
             },
@@ -279,16 +267,10 @@ verus! {
             }
         }
 
-        /// Returns the logical sample limit stored by the actual record owner.
-        pub closed spec fn sample_limit(self) -> usize {
-            self.sample_capacity
-        }
-
         /// Describes the empty logical record created for a validated header.
         pub closed spec fn empty_for(self, header: FlightRecordHeader) -> bool {
             header.valid() && self.header == header && self.samples@.len() == 0
                 && self.finalization.is_none()
-                && self.sample_capacity as int == header.maximum_flight_ticks as int + 1
         }
 
         pub open spec fn latest_matches_tail_state(self, state: crate::TailFlightTickState) -> bool {
@@ -300,7 +282,7 @@ verus! {
                 && self.recorded_samples().last().wing_bending_factor == state.wing_bending_factor()
         }
 
-        /// States that finalization retained the header, sample sequence, and reserved capacity.
+        /// States that finalization retained the header and sample sequence.
         pub closed spec fn finalized_from(
             self,
             before: Self,
@@ -308,7 +290,6 @@ verus! {
         ) -> bool {
             self.header == before.header
                 && self.samples@ == before.samples@
-                && self.sample_capacity == before.sample_capacity
                 && self.finalization() == Some(metadata)
         }
     }
@@ -317,12 +298,12 @@ verus! {
 #[cfg_attr(verus_only, cfg_eval)]
 #[cfg_attr(verus_only, verus_verify)]
 impl FlightRecord {
-    /// Validates the public header before reserving all samples for the configured duration.
+    /// Validates the public header before recording begins; the sample
+    /// buffer starts empty and grows with the flight.
     #[cfg_attr(verus_only, verus_spec(outcome =>
         ensures match outcome {
             Ok(record) => record.empty_for(header),
             Err(FlightRecordError::InvalidHeader) => !header.valid(),
-            Err(FlightRecordError::AllocationFailed) => header.valid(),
             _ => false,
         },
     ))]
@@ -330,15 +311,9 @@ impl FlightRecord {
         if !header.is_valid() {
             return Err(FlightRecordError::InvalidHeader);
         }
-        let sample_capacity = header.maximum_flight_ticks as usize + 1;
-        let mut samples = Vec::new();
-        if samples.try_reserve(sample_capacity).is_err() {
-            return Err(FlightRecordError::AllocationFailed);
-        }
         Ok(Self {
             header,
-            samples,
-            sample_capacity,
+            samples: Vec::new(),
             finalization: None,
         })
     }
@@ -354,12 +329,7 @@ impl FlightRecord {
         if !header.is_valid() {
             return Err(FlightRecordError::InvalidArchive);
         }
-        let capacity = usize::try_from(header.maximum_flight_ticks)
-            .ok()
-            .and_then(|ticks| ticks.checked_add(1))
-            .ok_or(FlightRecordError::InvalidArchive)?;
         if samples.is_empty()
-            || samples.len() > capacity
             || samples[0].tick_index != 0
             || samples[0].fraction != 0.0
             || samples[0].controls.has_input()
@@ -368,8 +338,7 @@ impl FlightRecord {
         }
         let mut previous_time = None;
         for (index, sample) in samples.iter().enumerate() {
-            if sample.tick_index > header.maximum_flight_ticks
-                || !sample.fraction.is_finite()
+            if !sample.fraction.is_finite()
                 || !(0.0..=1.0).contains(&sample.fraction)
                 || previous_time.is_some_and(|previous| sample_time(sample) <= previous)
                 || (index > 0 && !sample.controls.has_input())
@@ -415,7 +384,6 @@ impl FlightRecord {
         }
         validate_boundary_event(
             latest,
-            header.maximum_flight_ticks,
             finalization.reason,
             finalization.failure,
             finalization.boundary_event,
@@ -424,7 +392,6 @@ impl FlightRecord {
         Ok(Self {
             header,
             samples,
-            sample_capacity: capacity,
             finalization: Some(finalization),
         })
     }
@@ -432,14 +399,15 @@ impl FlightRecord {
     /// Begins the same bounded record with two tail incidences and no transition input.
     #[cfg_attr(verus_only, verus_spec(outcome =>
         ensures
-            outcome.is_err() ==> *final(self) == *old(self),
+            outcome.is_err() ==> final(self).header() == old(self).header()
+                && final(self).recorded_samples() == old(self).recorded_samples()
+                && final(self).finalization() == old(self).finalization(),
             match outcome {
                 Ok(()) => old(self).recorded_samples().len() == 0
                     && old(self).finalization().is_none()
                     && initial.tick_index() == 0
                     && final(self).header() == old(self).header()
                     && final(self).finalization() == old(self).finalization()
-                    && final(self).sample_limit() == old(self).sample_limit()
                     && final(self).sample_count() == 1
                     && final(self).latest_matches_tail_state(initial)
                     && final(self).recorded_samples() == old(self).recorded_samples().push(
@@ -496,7 +464,9 @@ impl FlightRecord {
     /// Same-time contact retains the existing sample; finalization owns its boundary event.
     #[cfg_attr(verus_only, verus_spec(outcome =>
         ensures
-            outcome.is_err() ==> *final(self) == *old(self),
+            outcome.is_err() ==> final(self).header() == old(self).header()
+                && final(self).recorded_samples() == old(self).recorded_samples()
+                && final(self).finalization() == old(self).finalization(),
             match outcome {
                 Ok(()) => old(self).finalization().is_none()
                     && old(self).recorded_samples().len() > 0
@@ -506,15 +476,12 @@ impl FlightRecord {
                         crate::TailFlightTickOutcome::Advanced(state) =>
                             old(self).recorded_samples().last().tick_index.checked_add(1)
                                 == Some(state.tick_index())
-                                && state.tick_index() <= old(self).header().maximum_flight_ticks
                                 && final(self).latest_matches_tail_state(state),
                         crate::TailFlightTickOutcome::WaterContact(sample) =>
-                            sample.interval_start_tick() == old(self).recorded_samples().last().tick_index
-                                && sample.interval_start_tick() < old(self).header().maximum_flight_ticks,
+                            sample.interval_start_tick() == old(self).recorded_samples().last().tick_index,
                     }
                     && final(self).header() == old(self).header()
                     && final(self).finalization() == old(self).finalization()
-                    && final(self).sample_limit() == old(self).sample_limit()
                     && match FlightRecordControls::from_tail_report(report) {
                         FlightRecordControlCapture::NoElapsedInterval
                             | FlightRecordControlCapture::AppliedBoundary(_) => *final(self) == *old(self),
@@ -541,7 +508,6 @@ impl FlightRecord {
                                     telemetry,
                                 })
                                 && final(self).sample_count() == old(self).sample_count() + 1
-                                && final(self).sample_count() <= final(self).sample_limit()
                         },
                     },
                 Err(error) => if old(self).finalization().is_some() {
@@ -570,17 +536,13 @@ impl FlightRecord {
         }
         let (tick_index, fraction, flight_state) = match report.outcome() {
             crate::TailFlightTickOutcome::Advanced(state) => {
-                if previous.tick_index.checked_add(1) != Some(state.tick_index())
-                    || state.tick_index() > self.header.maximum_flight_ticks
-                {
+                if previous.tick_index.checked_add(1) != Some(state.tick_index()) {
                     return Err(FlightRecordError::InvalidTime);
                 }
                 (state.tick_index(), 0.0, state.flight_state())
             }
             crate::TailFlightTickOutcome::WaterContact(sample) => {
-                if sample.interval_start_tick() != previous.tick_index
-                    || sample.interval_start_tick() >= self.header.maximum_flight_ticks
-                {
+                if sample.interval_start_tick() != previous.tick_index {
                     return Err(FlightRecordError::InvalidTime);
                 }
                 (
@@ -628,7 +590,6 @@ impl FlightRecord {
     #[cfg_attr(verus_only, verus_spec(outcome =>
         ensures
             final(self).recorded_samples() == old(self).recorded_samples(),
-            final(self).sample_limit() == old(self).sample_limit(),
             outcome.is_err() ==> *final(self) == *old(self),
             match outcome {
                 Ok(metadata) => final(self).finalized_from(*old(self), metadata)
@@ -657,7 +618,6 @@ impl FlightRecord {
     #[cfg_attr(verus_only, verus_spec(outcome =>
         ensures
             final(self).recorded_samples() == old(self).recorded_samples(),
-            final(self).sample_limit() == old(self).sample_limit(),
             outcome.is_err() ==> *final(self) == *old(self),
             match outcome {
                 Ok(metadata) => final(self).finalized_from(*old(self), metadata)
@@ -695,7 +655,6 @@ impl FlightRecord {
         ensures
             outcome.is_err() ==> *final(self) == *old(self),
             final(self).recorded_samples() == old(self).recorded_samples(),
-            final(self).sample_limit() == old(self).sample_limit(),
             match outcome {
                 Ok(metadata) => final(self).finalized_from(*old(self), metadata)
                     && metadata.reason == reason && metadata.terminal_tick == terminal_tick
@@ -731,7 +690,6 @@ impl FlightRecord {
         ensures
             final(self).header == old(self).header,
             final(self).samples@ == old(self).samples@,
-            final(self).sample_capacity == old(self).sample_capacity,
             outcome.is_err() ==> *final(self) == *old(self),
             match outcome {
                 Ok(metadata) => final(self).finalization == Some(metadata)
@@ -752,7 +710,6 @@ impl FlightRecord {
         failure: Option<TailFlightTickError>,
         boundary_event: Option<FlightRecordBoundaryEvent>,
     ) -> Result<FlightRecordFinalization, FlightRecordError> {
-        let maximum_flight_ticks = self.header.maximum_flight_ticks;
         self.finalize_with(
             #[cfg_attr(verus_only, verus_spec(metadata =>
                 ensures match metadata {
@@ -764,7 +721,7 @@ impl FlightRecord {
                 },
             ))]
             |latest: &FlightRecordSample| -> Result<FlightRecordFinalization, FlightRecordError> {
-                validate_boundary_event(latest, maximum_flight_ticks, reason, failure, boundary_event)?;
+                validate_boundary_event(latest, reason, failure, boundary_event)?;
                 validate_finalization(
                     latest,
                     reason,
@@ -1188,14 +1145,12 @@ fn validate_finalization(
 #[cfg_attr(verus_only, verus_verify)]
 fn validate_boundary_event(
     latest: &FlightRecordSample,
-    maximum_flight_ticks: u64,
     reason: SessionEndReason,
     failure: Option<TailFlightTickError>,
     boundary_event: Option<FlightRecordBoundaryEvent>,
 ) -> Result<(), FlightRecordError> {
     if boundary_event.is_some()
-        && (latest.tick_index >= maximum_flight_ticks
-            || latest.fraction != 0.0
+        && (latest.fraction != 0.0
             || latest.wing_bending_factor.is_none()
             || failure.is_some()
             || !matches!(

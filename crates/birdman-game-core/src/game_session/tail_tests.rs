@@ -27,18 +27,9 @@ fn configuration<'a>(
     surfaces: &'a [HybridSurface<'a>],
     wind: WindField<'a>,
     cg_down: f64,
-    maximum_ticks: u64,
     mode: ControlMode,
 ) -> (GameSessionConfiguration, HybridAerodynamicLoad<'a>) {
-    configuration_for_heading(
-        definition,
-        surfaces,
-        wind,
-        cg_down,
-        maximum_ticks,
-        mode,
-        0.0,
-    )
+    configuration_for_heading(definition, surfaces, wind, cg_down, mode, 0.0)
 }
 
 fn configuration_for_heading<'a>(
@@ -46,7 +37,6 @@ fn configuration_for_heading<'a>(
     surfaces: &'a [HybridSurface<'a>],
     wind: WindField<'a>,
     cg_down: f64,
-    maximum_ticks: u64,
     mode: ControlMode,
     heading_rad: f64,
 ) -> (GameSessionConfiguration, HybridAerodynamicLoad<'a>) {
@@ -90,7 +80,7 @@ fn configuration_for_heading<'a>(
     )
     .unwrap();
     (
-        GameSessionConfiguration::try_new_tail(scenario, mode, maximum_ticks, identity()).unwrap(),
+        GameSessionConfiguration::try_new_tail(scenario, mode, identity()).unwrap(),
         load,
     )
 }
@@ -126,7 +116,6 @@ fn flight_progress_uses_signed_sealed_course_and_datum_despite_pilot_motion() {
         &surfaces,
         WindField::uniform(NedVector::zero()),
         -10.5,
-        10,
         ControlMode::Manual,
         heading_rad,
     ));
@@ -188,7 +177,6 @@ fn accepted_running_ticks_retain_the_latest_record_physical_payload() {
         &surfaces,
         WindField::uniform(NedVector::zero()),
         -10.5,
-        4,
         ControlMode::Manual,
     ));
     let applied = TailFlightTickInput::new(
@@ -216,12 +204,14 @@ fn accepted_running_ticks_retain_the_latest_record_physical_payload() {
         }
     }
     let snapshot = session.advance_tail_flight_tick(applied).unwrap();
-    let result = snapshot.result().unwrap();
+    assert_eq!(snapshot.phase(), SessionPhase::FlightRunning);
+    assert!(snapshot.result().is_none());
+    let result = session.abort_flight().unwrap().result().unwrap();
     let SessionTerminalState::TailTick(terminal) = result.state else {
-        panic!("expected the configured time limit");
+        panic!("expected the aborted terminal tick");
     };
     let latest = session.flight_record().unwrap().samples().last().unwrap();
-    assert_eq!(result.reason, SessionEndReason::TimeLimit);
+    assert_eq!(result.reason, SessionEndReason::ManualAbort);
     assert_eq!(terminal.tick_index(), 4);
     assert_eq!(latest.flight_state, terminal.flight_state());
     assert_eq!(latest.controls.incidence, terminal.incidence());
@@ -236,7 +226,6 @@ fn tail_session_shares_lifecycle_pause_retry_and_record_contract() {
         &surfaces,
         WindField::uniform(NedVector::zero()),
         -10.5,
-        2,
         ControlMode::Manual,
     ));
     let initial = session.snapshot();
@@ -252,12 +241,9 @@ fn tail_session_shares_lifecycle_pause_retry_and_record_contract() {
         .unwrap();
     session.resume().unwrap();
     session.advance_tail_flight_tick(input()).unwrap();
-    let result = session
-        .advance_tail_flight_tick(input())
-        .unwrap()
-        .result()
-        .unwrap();
-    assert_eq!(result.reason, SessionEndReason::TimeLimit);
+    session.advance_tail_flight_tick(input()).unwrap();
+    let result = session.abort_flight().unwrap().result().unwrap();
+    assert_eq!(result.reason, SessionEndReason::ManualAbort);
     assert_eq!(result.failure, None);
     assert!(matches!(result.state, SessionTerminalState::TailTick(_)));
     assert_eq!(session.flight_record().unwrap().sample_count(), 3);
@@ -291,7 +277,6 @@ fn tail_session_water_contact_record_score_and_playback_share_one_terminal_time(
             &surfaces,
             WindField::uniform(NedVector::zero()),
             -1.0,
-            4_000,
             mode,
         ));
         while session.snapshot().phase() == SessionPhase::FlightRunning {
@@ -352,7 +337,6 @@ fn tail_session_failed_stage_retains_last_successful_state_record_and_original_c
         &surfaces,
         wind,
         -10.5,
-        100,
         ControlMode::Automatic,
     ));
     session.advance_tail_flight_tick(input()).unwrap();
@@ -399,7 +383,6 @@ fn tail_session_contact_at_start_does_not_record_unelapsed_input() {
         &surfaces,
         WindField::uniform(NedVector::zero()),
         cg_down,
-        100,
         ControlMode::Manual,
     ));
     let initial = session.snapshot().tail_flight_state().unwrap();
@@ -522,7 +505,6 @@ fn terminal_owner_commits_record_and_result_for_score_success_and_failure() {
                 &surfaces,
                 WindField::uniform(NedVector::zero()),
                 -10.5,
-                10,
                 ControlMode::Manual,
             ));
             let state = session.snapshot().tail_flight_state().unwrap();
@@ -580,7 +562,6 @@ fn abort_score_failure_preserves_the_current_payload_and_original_error() {
         &surfaces,
         WindField::uniform(NedVector::zero()),
         -10.5,
-        10,
         ControlMode::Manual,
     ));
     session.pause(PauseReason::Manual).unwrap();
@@ -618,7 +599,6 @@ fn running_owner_rejects_non_running_phases_before_evaluation() {
         &surfaces,
         WindField::uniform(NedVector::zero()),
         -10.5,
-        10,
         ControlMode::Manual,
     ));
     let reject = |session: &mut GameSession| {
@@ -674,7 +654,6 @@ fn running_owner_preserves_callback_order_and_stage_failure_priority() {
         Tick,
         Telemetry,
         Append,
-        Limit,
     }
     let definition = TestAircraft::try_new().unwrap();
     let surfaces = definition.surfaces().unwrap();
@@ -683,19 +662,16 @@ fn running_owner_preserves_callback_order_and_stage_failure_priority() {
         Stage::Tick,
         Stage::Telemetry,
         Stage::Append,
-        Stage::Limit,
     ] {
         for score_fails in [false, true] {
             if stage == Stage::Advanced && score_fails {
                 continue;
             }
-            let maximum_ticks = if stage == Stage::Limit { 1 } else { 10 };
             let mut session = launch(configuration(
                 &definition,
                 &surfaces,
                 WindField::uniform(NedVector::zero()),
                 -10.5,
-                maximum_ticks,
                 ControlMode::Manual,
             ));
             let previous = session.snapshot().tail_flight_state().unwrap();
@@ -712,7 +688,6 @@ fn running_owner_preserves_callback_order_and_stage_failure_priority() {
                     assert_eq!(state, previous);
                     assert_eq!(sampled_input, input());
                     assert_eq!(configuration.identity(), identity());
-                    assert_eq!(configuration.maximum_flight_ticks, maximum_ticks);
                     if stage == Stage::Tick {
                         return Err(tick_failure);
                     }
@@ -754,16 +729,7 @@ fn running_owner_preserves_callback_order_and_stage_failure_priority() {
                 },
                 |configuration, terminal| {
                     events.borrow_mut().push("score");
-                    let expected = if stage == Stage::Limit {
-                        let crate::TailFlightTickOutcome::Advanced(next) =
-                            observed.get().unwrap().outcome()
-                        else {
-                            panic!("unexpected contact in time-limit fixture");
-                        };
-                        next
-                    } else {
-                        previous
-                    };
+                    let expected = previous;
                     assert_eq!(terminal, SessionTerminalState::TailTick(expected));
                     if score_fails {
                         return Err(DistanceScoreError::NonFinite);
@@ -804,7 +770,6 @@ fn running_owner_preserves_callback_order_and_stage_failure_priority() {
                 match stage {
                     Stage::Telemetry => Err(GameSessionError::Telemetry(telemetry_failure)),
                     Stage::Append => Err(GameSessionError::Record(FlightRecordError::InvalidTime)),
-                    Stage::Limit => Ok(()),
                     _ => unreachable!(),
                 }
             };
@@ -819,20 +784,9 @@ fn running_owner_preserves_callback_order_and_stage_failure_priority() {
                 (stage == Stage::Tick).then_some(tick_failure)
             );
             assert_eq!(result.score.is_none(), score_fails);
-            assert_eq!(
-                result.reason,
-                if stage == Stage::Limit && !score_fails {
-                    SessionEndReason::TimeLimit
-                } else {
-                    SessionEndReason::FatalSimulationError
-                }
-            );
+            assert_eq!(result.reason, SessionEndReason::FatalSimulationError);
             let record = session.flight_record().unwrap();
-            if stage == Stage::Limit {
-                assert_eq!(record.sample_count(), 2);
-            } else {
-                assert_eq!(record.samples(), retained);
-            }
+            assert_eq!(record.samples(), retained);
             let latest = record.samples().last().unwrap();
             assert_eq!(latest.flight_state, result.state.flight_state());
             let metadata = record.finalization().unwrap();
@@ -855,7 +809,6 @@ fn running_owner_finalization_rejection_retains_the_previous_owner() {
         &surfaces,
         WindField::uniform(NedVector::zero()),
         -10.5,
-        10,
         ControlMode::Manual,
     ));
     let previous = session.snapshot().tail_flight_state().unwrap();
@@ -920,7 +873,6 @@ fn failed_physical_observation_finalizes_the_exact_accepted_boundary() {
         &surfaces,
         WindField::uniform(NedVector::zero()),
         -10.5,
-        10,
         ControlMode::Manual,
     ));
     let previous = session.snapshot().tail_flight_state().unwrap();

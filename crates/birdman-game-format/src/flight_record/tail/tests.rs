@@ -375,6 +375,7 @@ fn current_document() -> TailFlightRecordDocument {
     record.schema_version = TAIL_FLIGHT_RECORD_SCHEMA_VERSION;
     record.control_identity = current_identity();
     record.header.controller_profile_version = None;
+    record.header.maximum_flight_ticks = None;
     record.header.control_mode = Some(crate::FlightRecordControlMode::Manual);
     for sample in &mut record.samples {
         sample.wing_bending_factor = Some(1.0);
@@ -514,7 +515,7 @@ fn document() -> TailFlightRecordDocument {
             )
             .into(),
             seed: 17,
-            maximum_flight_ticks: 100,
+            maximum_flight_ticks: Some(100),
             physics_hz: birdman_game_core::PHYSICS_HZ,
             score_definition_version: birdman_game_core::COURSE_DISTANCE_SCORE_VERSION,
             physics_model_version: birdman_game_core::PHYSICS_MODEL_VERSION,
@@ -1895,9 +1896,9 @@ fn external_record_retains_real_hardware_report_and_excludes_hitl_from_personal_
 }
 
 #[test]
-fn schema_twelve_round_trips_the_drag_breakdown() {
+fn schema_thirteen_round_trips_the_drag_breakdown() {
     let document = current_document();
-    assert_eq!(document.schema_version, 12);
+    assert_eq!(document.schema_version, 13);
     let decoded = TailFlightRecordDocument::decode_json(&document.encode_json().unwrap()).unwrap();
     assert_eq!(decoded, document);
     let record = decoded.to_finalized_core_record().unwrap();
@@ -1907,7 +1908,8 @@ fn schema_twelve_round_trips_the_drag_breakdown() {
         assert_eq!(drag.profile_newtons(), 2.5);
     }
     let rows = tail_csv_rows(&document);
-    assert_eq!(csv_value(&rows, 1, "log_export_version"), "9");
+    assert_eq!(csv_value(&rows, 1, "log_export_version"), "10");
+    assert_eq!(csv_value(&rows, 1, "maximum_flight_ticks"), "");
     assert_eq!(csv_value(&rows, 1, "induced_drag_n"), "1.25");
     assert_eq!(csv_value(&rows, 1, "profile_drag_n"), "2.5");
 }
@@ -1916,6 +1918,7 @@ fn schema_twelve_round_trips_the_drag_breakdown() {
 fn schema_eleven_records_carry_no_drag_breakdown() {
     let mut legacy = current_document();
     legacy.schema_version = 11;
+    legacy.header.maximum_flight_ticks = Some(4_000);
     for sample in &mut legacy.samples {
         sample.drag_breakdown = None;
     }
