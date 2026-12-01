@@ -121,13 +121,8 @@ fn off_grid_tail_contact_seals_record_and_score_at_the_first_fractional_time() {
             session.open_setup().unwrap();
             session
                 .prepare_flight(
-                    GameSessionConfiguration::try_new_tail(
-                        scenario,
-                        ControlMode::Manual,
-                        10,
-                        identity,
-                    )
-                    .unwrap(),
+                    GameSessionConfiguration::try_new_tail(scenario, ControlMode::Manual, identity)
+                        .unwrap(),
                 )
                 .unwrap();
             session.mark_briefing_ready().unwrap();

@@ -466,7 +466,6 @@ mod tests {
                     controller_identity: Some([1; 32]),
                     seed: 17,
                 },
-                1,
                 None,
             )
             .unwrap();

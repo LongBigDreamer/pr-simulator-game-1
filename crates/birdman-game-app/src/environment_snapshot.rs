@@ -595,7 +595,6 @@ mod tests {
         use birdman_game_format::WeatherClass;
         let mut session = crate::application::ApplicationSession::new(
             birdman_game_core::ControlMode::Manual,
-            4000,
             u64::MAX,
         );
         let exhibition = super::EnvironmentSelection {

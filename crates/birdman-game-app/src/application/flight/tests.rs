@@ -13,8 +13,8 @@ fn execute(application: &mut ApplicationSession, command: SessionCommand) {
         .unwrap();
 }
 
-fn launch(maximum_ticks: u64) -> ApplicationSession {
-    let mut application = ApplicationSession::new(ControlMode::Manual, maximum_ticks, 42);
+fn launch() -> ApplicationSession {
+    let mut application = ApplicationSession::new(ControlMode::Manual, 42);
     execute(&mut application, SessionCommand::OpenSetup {});
     execute(
         &mut application,
@@ -87,8 +87,8 @@ fn frame_ticks_integrate_against_each_confirmed_target_and_keep_the_last_render_
         settings
     );
 
-    let mut framed = launch(100);
-    let mut direct = launch(100);
+    let mut framed = launch();
+    let mut direct = launch();
     key(&mut framed, FlightControlKey::KeyL, true, false);
     assert_eq!(
         tick_count(framed.advance_flight_frame(1000.0, &[], true).unwrap()),
@@ -136,7 +136,7 @@ fn frame_ticks_integrate_against_each_confirmed_target_and_keep_the_last_render_
         (FlightControlKey::KeyJ, -1.0),
         (FlightControlKey::KeyL, 1.0),
     ] {
-        let mut application = launch(500);
+        let mut application = launch();
         key(&mut application, control, true, false);
         application.advance_flight_frame(1000.0, &[], true).unwrap();
         let mut position = application
@@ -192,7 +192,7 @@ fn frame_ticks_integrate_against_each_confirmed_target_and_keep_the_last_render_
 fn touch_reversal_retakes_the_certified_stop_without_crossing_its_absolute_coordinate() {
     use crate::flight_input::{FlightTouchControl, FlightTouchObservation, FlightTouchPhase};
 
-    let mut application = launch(500);
+    let mut application = launch();
     let mapping = application
         .core_session()
         .tail_pilot_position_mapping()
@@ -275,7 +275,7 @@ fn touch_reversal_retakes_the_certified_stop_without_crossing_its_absolute_coord
 
 #[test]
 fn pause_resume_between_frames_retires_time_and_requires_a_fresh_key_press() {
-    let mut application = launch(100);
+    let mut application = launch();
     key(&mut application, FlightControlKey::KeyL, true, false);
     application.advance_flight_frame(1000.0, &[], true).unwrap();
     application.advance_flight_frame(1015.0, &[], true).unwrap();
@@ -323,7 +323,7 @@ fn pause_resume_between_frames_retires_time_and_requires_a_fresh_key_press() {
 
 #[test]
 fn processing_delay_recovery_clears_only_its_cause_and_explicit_resume_restarts_at_zero() {
-    let mut application = launch(100);
+    let mut application = launch();
     application.advance_flight_frame(1000.0, &[], true).unwrap();
     assert_eq!(
         tick_count(application.advance_flight_frame(1150.0, &[], true).unwrap()),
@@ -388,13 +388,32 @@ fn processing_delay_recovery_clears_only_its_cause_and_explicit_resume_restarts_
 
 #[test]
 fn terminal_tick_retires_the_rest_of_a_multi_tick_budget() {
-    let mut application = launch(2);
+    let mut application = launch();
     application.advance_flight_frame(1000.0, &[], true).unwrap();
-    let report = application
-        .advance_flight_frame(1149.999, &[], true)
-        .unwrap();
-    assert_eq!(tick_count(report), 2);
-    assert_eq!(report.previous_tick.unwrap().tick_index(), 1);
+    // Fly in 150 ms frames (a 15-tick budget each) until the flight reaches
+    // its natural termination by water contact; the terminal frame must
+    // consume only the ticks up to the terminal tick and retire the rest.
+    let mut timestamp = 1000.0;
+    let report = loop {
+        timestamp += 150.0;
+        let report = application
+            .advance_flight_frame(timestamp, &[], true)
+            .unwrap();
+        if application.core_session().snapshot().phase() == SessionPhase::Result {
+            break report;
+        }
+    };
+    let consumed = tick_count(report);
+    assert!((1..15).contains(&consumed));
+    let sample_count = application
+        .core_session()
+        .flight_record()
+        .unwrap()
+        .sample_count();
+    assert_eq!(
+        report.previous_tick.unwrap().tick_index(),
+        (sample_count - 2) as u64
+    );
     assert_eq!(
         application.core_session().snapshot().phase(),
         SessionPhase::Result
@@ -409,7 +428,7 @@ fn terminal_tick_retires_the_rest_of_a_multi_tick_budget() {
     assert_eq!(
         tick_count(
             application
-                .advance_flight_frame(1159.999, &[], true)
+                .advance_flight_frame(timestamp + 10.0, &[], true)
                 .unwrap()
         ),
         0
@@ -418,7 +437,7 @@ fn terminal_tick_retires_the_rest_of_a_multi_tick_budget() {
     assert_eq!(
         tick_count(
             application
-                .advance_flight_frame(1169.999, &[], true)
+                .advance_flight_frame(timestamp + 20.0, &[], true)
                 .unwrap()
         ),
         0
@@ -435,7 +454,7 @@ fn terminal_tick_retires_the_rest_of_a_multi_tick_budget() {
 
 #[test]
 fn driver_failure_retains_the_original_cause_until_a_new_flight_is_prepared() {
-    let mut application = launch(100);
+    let mut application = launch();
     application.advance_flight_frame(1000.0, &[], true).unwrap();
     let retained = application
         .core_session()
@@ -507,7 +526,7 @@ fn menus_observe_frames_without_consuming_live_flight_ticks() {
 
 #[test]
 fn unavailable_frames_cancel_countdown_and_pause_live_flight_until_explicit_resume() {
-    let mut application = launch(100);
+    let mut application = launch();
     key(&mut application, FlightControlKey::ArrowUp, true, false);
     application.advance_flight_frame(1000.0, &[], true).unwrap();
     let retained = application

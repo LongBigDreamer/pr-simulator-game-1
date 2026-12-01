@@ -185,7 +185,11 @@ fn key_for_validated_record(
     hash_u32(&mut hasher, header.physics_model_version);
     hash_u32(&mut hasher, header.score_definition_version);
     hash_u32(&mut hasher, header.physics_hz);
-    hash_u64(&mut hasher, header.maximum_flight_ticks);
+    if record.schema_version < 13 {
+        // Schema 12 and earlier hashed the configured tick limit; keeping the
+        // legacy derivation preserves those records' existing keys.
+        hash_u64(&mut hasher, header.maximum_flight_ticks.unwrap_or(0));
+    }
     let initial = &record.samples[0];
     for values in [
         &initial.state.datum_position_ned_m,

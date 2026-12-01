@@ -1,8 +1,8 @@
 #![doc = "Deterministic public synthetic-hybrid input diagnostics with separate datum and CG alpha."]
 
 use birdman_game_app::{
-    DEFAULT_MAXIMUM_FLIGHT_TICKS, DEFAULT_SESSION_SEED, DEFAULT_WEATHER, HybridSessionPreparation,
-    SelectedAircraft, bundled_environment, initialize_bundled_environment,
+    DEFAULT_SESSION_SEED, DEFAULT_WEATHER, HybridSessionPreparation, SelectedAircraft,
+    bundled_environment, initialize_bundled_environment,
 };
 use birdman_game_core::{
     ControlMode, FbwAuthority, FlightRecordSample, FlightState, GameSession, SessionPhase,
@@ -128,6 +128,10 @@ fn print_sample(
     );
 }
 
+/// Observation window flown per input sequence; sequences still airborne at
+/// the window end are aborted by the probe.
+const PROBE_WINDOW_TICKS: u64 = 4_000;
+
 fn main() {
     initialize_bundled_environment().unwrap();
     let wind = bundled_environment().unwrap().wind_field().unwrap();
@@ -175,7 +179,6 @@ fn main() {
                 &selected,
                 &controller,
                 mode,
-                DEFAULT_MAXIMUM_FLIGHT_TICKS,
                 DEFAULT_SESSION_SEED,
                 DEFAULT_WEATHER,
             )
@@ -207,7 +210,7 @@ fn main() {
             );
             let mut last_valid = initial;
             let mut returned_error = None;
-            for tick in 1..=DEFAULT_MAXIMUM_FLIGHT_TICKS {
+            for tick in 1..=PROBE_WINDOW_TICKS {
                 returned_error = session
                     .advance_tail_flight_tick_with_shape_provider(
                         sequence.input(tick, rate_bounds),
@@ -228,6 +231,11 @@ fn main() {
                         wind,
                     );
                 }
+            }
+            if session.snapshot().phase() != SessionPhase::Result {
+                // The probe ends sequences that are still airborne at the
+                // window end; the simulator itself imposes no tick limit.
+                session.abort_flight().unwrap();
             }
             let result = session.snapshot().result().unwrap();
             let record = session.flight_record().unwrap();

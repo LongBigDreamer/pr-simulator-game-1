@@ -1371,7 +1371,7 @@ mod guest_acceptance {
             }
             let token = application.core_session().countdown_token().unwrap();
             application.observe_countdown(token, 3.0, true).unwrap();
-            for index in 0..=crate::DEFAULT_MAXIMUM_FLIGHT_TICKS + 1 {
+            for index in 0..30_000 {
                 application
                     .advance_flight_frame(index as f64 * 10.0, &[], true)
                     .unwrap();

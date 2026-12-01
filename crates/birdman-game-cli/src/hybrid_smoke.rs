@@ -12,7 +12,9 @@ use birdman_game_format::{
 };
 use serde::Serialize;
 
-const TICK_LIMIT: u64 = 8;
+/// Fixed input sequence length flown by the smoke before it aborts the
+/// flight itself; the simulator imposes no tick limit.
+const SEQUENCE_TICKS: u64 = 8;
 
 pub(super) fn run_verification(requested_mode: &str) -> Result<(), String> {
     let modes = [
@@ -55,7 +57,7 @@ fn input(tick: u64) -> Result<TailFlightTickInput, String> {
 }
 
 fn verify_mode(mode: ControlMode) -> Result<TailFlightRecordDocument, String> {
-    let mut application = ApplicationSession::new(mode, TICK_LIMIT, 0);
+    let mut application = ApplicationSession::new(mode, 0);
     for command in [
         SessionCommand::OpenSetup {},
         SessionCommand::SelectWeather {
@@ -75,7 +77,7 @@ fn verify_mode(mode: ControlMode) -> Result<TailFlightRecordDocument, String> {
     application
         .observe_countdown(token, 3.0, true)
         .map_err(super::display_error)?;
-    for tick in 0..TICK_LIMIT {
+    for tick in 0..SEQUENCE_TICKS {
         match application.advance_tail_flight_tick(input(tick)?) {
             Ok(_) => {}
             Err(GameSessionError::TailTick(_))
@@ -90,7 +92,9 @@ fn verify_mode(mode: ControlMode) -> Result<TailFlightRecordDocument, String> {
         }
     }
     if application.core_session().snapshot().phase() != SessionPhase::Result {
-        return Err("hybrid smoke did not finalize the configured tick sequence".to_owned());
+        application
+            .execute(SessionCommand::Abort {}, BackendReadiness::Ready)
+            .map_err(super::display_error)?;
     }
     let document = application
         .flight_record_document()

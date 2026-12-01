@@ -226,7 +226,14 @@ fn deserialize_terminal_failure<'de, Decoder: serde::Deserializer<'de>>(
 }
 
 /// Current archive schema with named two-tail controls.
-pub const TAIL_FLIGHT_RECORD_SCHEMA_VERSION: u32 = 12;
+pub const TAIL_FLIGHT_RECORD_SCHEMA_VERSION: u32 = 13;
+
+/// Sample bound enforced by schema 12 and earlier, whose record headers
+/// configured a maximum flight tick count of 4,000.
+const LEGACY_MAX_FLIGHT_RECORD_SAMPLES: usize = 4_001;
+
+/// Maximum flight tick count a schema 12 or earlier header could configure.
+const LEGACY_MAX_FLIGHT_TICKS: u64 = 4_000;
 
 /// Explicit model/controller names; their independent versions remain in the common header.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -496,7 +503,7 @@ impl TailFlightRecordDocument {
                     .map(|e| e.requested_mode().into()),
                 difficulty: settings.into(),
                 seed: scenario.seed,
-                maximum_flight_ticks: core_header.maximum_flight_ticks,
+                maximum_flight_ticks: None,
                 physics_hz: core_header.physics_hz,
                 score_definition_version: birdman_game_core::COURSE_DISTANCE_SCORE_VERSION,
                 physics_model_version: birdman_game_core::PHYSICS_MODEL_VERSION,
@@ -751,7 +758,18 @@ impl TailFlightRecordDocument {
                 self.header.difficulty.information,
                 FlightRecordInformationDocument::Custom
             ) != self.header.difficulty.hud_profile.is_some()
-            || self.samples.len() > birdman_game_core::MAX_FLIGHT_RECORD_SAMPLES
+            || (self.schema_version < TAIL_FLIGHT_RECORD_SCHEMA_VERSION
+                && self.samples.len() > LEGACY_MAX_FLIGHT_RECORD_SAMPLES)
+        {
+            return Err(FlightRecordFormatError::InvalidRecord);
+        }
+        if (self.schema_version < TAIL_FLIGHT_RECORD_SCHEMA_VERSION
+            && !matches!(
+                self.header.maximum_flight_ticks,
+                Some(1..=LEGACY_MAX_FLIGHT_TICKS)
+            ))
+            || (self.schema_version == TAIL_FLIGHT_RECORD_SCHEMA_VERSION
+                && self.header.maximum_flight_ticks.is_some())
         {
             return Err(FlightRecordFormatError::InvalidRecord);
         }
@@ -783,12 +801,9 @@ impl TailFlightRecordDocument {
         {
             return Err(FlightRecordFormatError::InvalidRecord);
         }
-        let header = FlightRecordHeader::try_new(
-            self.scenario_identity(),
-            self.header.maximum_flight_ticks,
-            self.recorded_execution()?,
-        )
-        .map_err(|_| FlightRecordFormatError::InvalidRecord)?;
+        let header =
+            FlightRecordHeader::try_new(self.scenario_identity(), self.recorded_execution()?)
+                .map_err(|_| FlightRecordFormatError::InvalidRecord)?;
         let samples = self
             .samples
             .iter()

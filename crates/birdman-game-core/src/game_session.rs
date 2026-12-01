@@ -13,7 +13,6 @@ use crate::flight_control::ControlMode;
 use crate::flight_execution::{ActiveFlight, FlightExecution, FlightExecutionError};
 use crate::flight_record::{
     FlightRecord, FlightRecordError, FlightRecordHeader, FlightRecordQueryError,
-    MAX_FLIGHT_RECORD_TICKS,
 };
 pub use crate::pause_reasons::{PauseReason, PauseReasons};
 use crate::replay_clock::{ReplayClock, ReplayClockError};
@@ -35,26 +34,23 @@ mod terminal;
 pub struct GameSessionConfiguration {
     scenario: TailFlightScenario,
     execution: crate::ControllerExecution,
-    maximum_flight_ticks: u64,
     identity: SessionScenarioIdentity,
 }
 
 impl GameSessionConfiguration {
-    /// Seals the borrowed hybrid scenario with a positive flight tick limit.
+    /// Seals the borrowed hybrid scenario for an unlimited flight.
     pub fn try_new_tail(
         scenario: TailFlightScenario,
         control_mode: ControlMode,
-        maximum_flight_ticks: u64,
         identity: SessionScenarioIdentity,
     ) -> Result<Self, GameSessionError> {
-        validate_configuration_identity(maximum_flight_ticks, identity)?;
+        validate_configuration_identity(identity)?;
         let control_mode = scenario
             .resolve_control_mode(control_mode)
             .ok_or(GameSessionError::InvalidControllerExecution)?;
         Ok(Self {
             scenario,
             execution: crate::ControllerExecution::BuiltIn { mode: control_mode },
-            maximum_flight_ticks,
             identity,
         })
     }
@@ -98,10 +94,9 @@ impl GameSessionConfiguration {
     pub fn try_new_external(
         scenario: TailFlightScenario,
         requested_mode: ControlMode,
-        maximum_flight_ticks: u64,
         identity: SessionScenarioIdentity,
     ) -> Result<Self, GameSessionError> {
-        validate_configuration_identity(maximum_flight_ticks, identity)?;
+        validate_configuration_identity(identity)?;
         if !scenario.is_external() {
             return Err(GameSessionError::InvalidControllerExecution);
         }
@@ -110,7 +105,6 @@ impl GameSessionConfiguration {
             .ok_or(GameSessionError::InvalidControllerExecution)?;
         Ok(Self {
             scenario,
-            maximum_flight_ticks,
             identity,
             execution: crate::ControllerExecution::External {
                 identity: execution_identity,
@@ -151,12 +145,8 @@ impl GameSessionConfiguration {
 }
 
 fn validate_configuration_identity(
-    maximum_flight_ticks: u64,
     identity: SessionScenarioIdentity,
 ) -> Result<(), GameSessionError> {
-    if maximum_flight_ticks == 0 || maximum_flight_ticks > MAX_FLIGHT_RECORD_TICKS as u64 {
-        return Err(GameSessionError::InvalidFlightTickLimit);
-    }
     if identity.catalog_version == 0
         || identity.scenario_version == 0
         || identity.aircraft_model_version == 0
@@ -376,8 +366,6 @@ pub enum GameSessionError {
     InvalidCountdownElapsed,
     /// Countdown attempt tokens cannot be reused after exhaustion.
     CountdownTokenExhausted,
-    /// A flight requires a positive explicit maximum tick count.
-    InvalidFlightTickLimit,
     /// Every resolved scenario, aircraft, environment, and controller version must be positive.
     InvalidModelVersion,
     /// The sealed execution kind and physical controller profile disagree.
@@ -413,7 +401,6 @@ impl core::fmt::Display for GameSessionError {
                 f.write_str("countdown elapsed time must be finite and nonnegative")
             }
             Self::CountdownTokenExhausted => f.write_str("countdown attempt tokens are exhausted"),
-            Self::InvalidFlightTickLimit => f.write_str("flight tick limit must be positive"),
             Self::InvalidModelVersion => f.write_str("session model versions must be positive"),
             Self::InvalidControllerExecution => {
                 f.write_str("controller execution and software profile disagree")
@@ -443,7 +430,6 @@ impl core::error::Error for GameSessionError {
             | Self::InvalidCountdown
             | Self::InvalidCountdownElapsed
             | Self::CountdownTokenExhausted
-            | Self::InvalidFlightTickLimit
             | Self::InvalidModelVersion
             | Self::InvalidControllerExecution
             | Self::NotPaused
@@ -699,7 +685,7 @@ verus! {
                     && match self.lifecycle {
                         SessionLifecycle::Configured(next) => next.configuration == configuration
                             && next.phase == ConfiguredPhase::Preparing
-                            && match FlightRecordHeader::try_new(configuration.identity, configuration.maximum_flight_ticks, Some(configuration.execution)) {
+                            && match FlightRecordHeader::try_new(configuration.identity, Some(configuration.execution)) {
                                 Ok(header) => next.record.empty_for(header),
                                 Err(_) => false,
                             },
@@ -725,7 +711,7 @@ verus! {
                             else { previous.phase.is_result() })
                         && next.phase == (if briefing { ConfiguredPhase::Preparing } else { ConfiguredPhase::Ready })
                         && next.configuration == previous.configuration
-                        && match FlightRecordHeader::try_new(previous.configuration.identity, previous.configuration.maximum_flight_ticks, Some(previous.configuration.execution)) {
+                        && match FlightRecordHeader::try_new(previous.configuration.identity, Some(previous.configuration.execution)) {
                             Ok(header) => next.record.empty_for(header),
                             Err(_) => false,
                         },
@@ -1376,7 +1362,7 @@ impl GameSession {
         #[cfg(verus_only)]
         proof! {
             reveal(GameSession::prepared_fresh);
-            FlightRecordHeader::construction_error_is_invalid_header(configuration.identity, configuration.maximum_flight_ticks, Some(configuration.execution));
+            FlightRecordHeader::construction_error_is_invalid_header(configuration.identity, Some(configuration.execution));
         }
         self.prepare_flight_with_record_factory(configuration, FlightRecord::try_new)
     }
@@ -1437,7 +1423,7 @@ impl GameSession {
             reveal(GameSession::retried_fresh);
             let ghost before = *self;
             if let SessionLifecycle::Configured(previous) = before.lifecycle {
-                FlightRecordHeader::construction_error_is_invalid_header(previous.configuration.identity, previous.configuration.maximum_flight_ticks, Some(previous.configuration.execution));
+                FlightRecordHeader::construction_error_is_invalid_header(previous.configuration.identity, Some(previous.configuration.execution));
             }
         }
         self.retry_briefing_with_record_factory(FlightRecord::try_new)
@@ -1713,7 +1699,7 @@ impl GameSession {
             reveal(GameSession::retried_fresh);
             let ghost before = *self;
             if let SessionLifecycle::Configured(previous) = before.lifecycle {
-                FlightRecordHeader::construction_error_is_invalid_header(previous.configuration.identity, previous.configuration.maximum_flight_ticks, Some(previous.configuration.execution));
+                FlightRecordHeader::construction_error_is_invalid_header(previous.configuration.identity, Some(previous.configuration.execution));
             }
         }
         self.retry_with_record_factory(FlightRecord::try_new)

@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 #[cfg_attr(verus_only, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlightRecordError {
-    /// The configured maximum exceeds the fixed sample capacity or physics contract.
+    /// The header violates the physics or version contract.
     InvalidHeader,
     /// The record has already been initialized.
     AlreadyStarted,
@@ -15,7 +15,7 @@ pub enum FlightRecordError {
     NotStarted,
     /// The record has already been finalized.
     AlreadyFinalized,
-    /// The fixed sample buffer has no available slot.
+    /// The sample buffer could not grow to hold another sample.
     CapacityExceeded,
     /// The requested buffer could not be reserved during preparation.
     AllocationFailed,
@@ -35,12 +35,12 @@ impl core::fmt::Display for FlightRecordError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::InvalidHeader => {
-                f.write_str("flight record header exceeds the sample capacity or physics contract")
+                f.write_str("flight record header violates the physics or version contract")
             }
             Self::AlreadyStarted => f.write_str("flight record has already started"),
             Self::NotStarted => f.write_str("flight record has not started"),
             Self::AlreadyFinalized => f.write_str("flight record has already been finalized"),
-            Self::CapacityExceeded => f.write_str("flight record sample capacity is exhausted"),
+            Self::CapacityExceeded => f.write_str("flight record sample buffer could not grow"),
             Self::AllocationFailed => f.write_str("flight record buffer reservation failed"),
             Self::InvalidTime => f.write_str("flight record time is invalid or non-monotonic"),
             Self::InvalidTelemetry => {
@@ -63,7 +63,6 @@ impl core::error::Error for FlightRecordError {}
 pub struct FlightRecordStorage<Header, Sample, Finalization> {
     pub(super) header: Header,
     pub(super) samples: Vec<Sample>,
-    pub(super) sample_capacity: usize,
     pub(super) finalization: Option<Finalization>,
 }
 
@@ -71,21 +70,20 @@ impl<Header, Sample, Finalization> FlightRecordStorage<Header, Sample, Finalizat
     #[cfg_attr(verus_only, verus_spec(outcome =>
         ensures
             final(self).header == old(self).header,
-            final(self).sample_capacity == old(self).sample_capacity,
             final(self).finalization == old(self).finalization,
             match outcome {
-                Ok(()) => old(self).samples@.len() < old(self).sample_capacity
-                    && old(self).samples@.len() < usize::MAX
+                Ok(()) => old(self).samples@.len() < usize::MAX
                     && final(self).samples@ == old(self).samples@.push(sample)
-                    && final(self).samples@.len() == old(self).samples@.len() + 1
-                    && final(self).samples@.len() <= final(self).sample_capacity,
+                    && final(self).samples@.len() == old(self).samples@.len() + 1,
                 Err(error) => error == FlightRecordError::CapacityExceeded
-                    && old(self).samples@.len() >= old(self).sample_capacity
-                    && *final(self) == *old(self),
+                    && final(self).samples@ == old(self).samples@,
             },
     ))]
     pub(super) fn push(&mut self, sample: Sample) -> Result<(), FlightRecordError> {
-        if self.samples.len() >= self.sample_capacity {
+        if self.samples.len() == usize::MAX {
+            return Err(FlightRecordError::CapacityExceeded);
+        }
+        if self.samples.try_reserve(1).is_err() {
             return Err(FlightRecordError::CapacityExceeded);
         }
         self.samples.push(sample);
@@ -101,7 +99,6 @@ impl<Header, Sample, Finalization: Copy> FlightRecordStorage<Header, Sample, Fin
         ensures
             final(self).header == old(self).header,
             final(self).samples@ == old(self).samples@,
-            final(self).sample_capacity == old(self).sample_capacity,
             match outcome {
                 Ok(finalized) => old(self).finalization.is_none()
                     && old(self).samples@.len() > 0

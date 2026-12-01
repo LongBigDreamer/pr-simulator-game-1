@@ -153,7 +153,7 @@ mod tests {
     };
 
     fn contact_application() -> ApplicationSession {
-        let mut application = ApplicationSession::new(ControlMode::Manual, 3_000, 42);
+        let mut application = ApplicationSession::new(ControlMode::Manual, 42);
         for command in [
             SessionCommand::OpenSetup {},
             SessionCommand::SelectWeather {

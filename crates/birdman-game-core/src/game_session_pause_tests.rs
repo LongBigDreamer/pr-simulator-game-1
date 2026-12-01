@@ -1,6 +1,6 @@
 #[test]
 fn manual_pause_freezes_the_record_until_explicit_resume() {
-    let mut current = session(100);
+    let mut current = session();
     current.start_countdown(1).unwrap();
     current
         .observe_countdown(current.countdown_token().unwrap(), 1.0, true)
@@ -35,7 +35,7 @@ fn manual_pause_freezes_the_record_until_explicit_resume() {
 
 #[test]
 fn external_pause_requires_clear_and_explicit_resume_without_advancing_the_record() {
-    let mut current = session(100);
+    let mut current = session();
     current.start_countdown(1).unwrap();
     current
         .observe_countdown(current.countdown_token().unwrap(), 1.0, true)
@@ -80,7 +80,7 @@ fn resume_rejects_nonpaused_phases_and_never_clears_terminal_record() {
     current.open_setup().unwrap();
     assert!(!current.can_resume());
     assert_eq!(current.resume(), Err(GameSessionError::NotPaused));
-    current.prepare_flight(configuration(100)).unwrap();
+    current.prepare_flight(configuration()).unwrap();
     current.mark_briefing_ready().unwrap();
     assert!(!current.can_resume());
     assert_eq!(current.resume(), Err(GameSessionError::NotPaused));
