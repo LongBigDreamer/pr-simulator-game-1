@@ -5,7 +5,7 @@ use birdman_game_core::{
     AeroError, AircraftModel, BodyPoint, DynamicsError, ElementReference, Gravity, GroundEffect,
     HybridError, HybridSection, HybridSurfaceGeometry, HybridSurfaceRole, InertiaTensor, MathError,
     PlanformSymmetry, PolarAnalysisMethod, PolarMomentAxes, StaticPolar, StaticPolarCoefficients,
-    StaticPolarMetadata, StaticPolarRow, SteadyGlideConditions,
+    StaticPolarHeightLevel, StaticPolarMetadata, StaticPolarRow, SteadyGlideConditions,
 };
 use serde::{Deserialize, Serialize};
 
@@ -595,7 +595,7 @@ impl AircraftDocument {
             geometry.projected_mac_m(),
         )
         .map_err(AircraftFormatError::Aerodynamics)?;
-        StaticPolar::try_new(
+        let polar = StaticPolar::try_new(
             &rows,
             reference,
             body_point(self.polar.reference_point_frd_m)?,
@@ -616,6 +616,23 @@ impl AircraftDocument {
             .map_err(AircraftFormatError::Aerodynamics)?,
         )
         .map_err(AircraftFormatError::Aerodynamics)?;
+        // Height levels must satisfy the same core table requirements as the
+        // base rows (continuation and knot matching); otherwise a document
+        // could be admitted here and still fail during preparation.
+        let level_rows = self.polar.core_height_level_rows()?;
+        let levels = self
+            .polar
+            .height_levels
+            .iter()
+            .zip(&level_rows)
+            .map(|(level, rows)| {
+                StaticPolarHeightLevel::try_new(level.height_ratio, rows)
+                    .map_err(AircraftFormatError::Aerodynamics)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        polar
+            .with_height_levels(&levels)
+            .map_err(AircraftFormatError::Aerodynamics)?;
         Ok(())
     }
 }

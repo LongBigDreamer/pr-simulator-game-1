@@ -554,3 +554,33 @@ fn core_height_level_rows_convert_every_level() {
             .is_empty()
     );
 }
+
+#[test]
+fn height_level_rows_must_satisfy_continuation_like_the_base_rows() {
+    // A level whose first row has zero induced drag with a nonzero slope
+    // cannot be continued past the table edge, so admission must reject it
+    // just like the equivalent base table.
+    let mut document = valid_document();
+    let mut rows = document.polar.rows.clone();
+    rows[0].induced_drag = 0.0;
+    rows[1].induced_drag = 0.04;
+    document.polar.height_levels = vec![AircraftPolarHeightLevelDocument {
+        height_ratio: 0.1,
+        rows,
+    }];
+    assert!(AircraftDocument::decode_json(&serde_json::to_vec(&document).unwrap()).is_err());
+
+    // The same rows as the base table are rejected as well.
+    let mut document = valid_document();
+    document.polar.rows[0].induced_drag = 0.0;
+    document.polar.rows[1].induced_drag = 0.04;
+    assert!(AircraftDocument::decode_json(&serde_json::to_vec(&document).unwrap()).is_err());
+
+    // A level that copies the base rows unchanged is admitted.
+    let mut document = valid_document();
+    document.polar.height_levels = vec![AircraftPolarHeightLevelDocument {
+        height_ratio: 0.1,
+        rows: document.polar.rows.clone(),
+    }];
+    assert!(AircraftDocument::decode_json(&serde_json::to_vec(&document).unwrap()).is_ok());
+}
