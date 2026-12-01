@@ -11,7 +11,8 @@ pub use flight::{FlightFrameError, FlightFrameReport};
 
 use birdman_game_core::{
     AircraftModel, BriefingFailure, ControlMode, CountdownProgress, FlightRecord, GameSession,
-    GameSessionError, Gravity, PauseReason, SessionPhase, SessionSnapshot, TailFlightTickInput,
+    GameSessionError, Gravity, HybridLimits, PauseReason, SessionPhase, SessionSnapshot,
+    TailFlightTickInput,
 };
 use birdman_game_format::{
     DifficultyPreset, DifficultySettings, FlightRecordTailIdentityDocument, InformationLevel,
@@ -290,6 +291,25 @@ impl ApplicationSession {
     /// Borrows the canonical game for queries without exposing mutation.
     pub fn core_session(&self) -> &GameSession {
         &self.session
+    }
+
+    /// Returns the envelope conditions exceeded at the latest tick's published
+    /// state, re-evaluated at that state with the prepared load model.
+    ///
+    /// The tick report derives its set from the same published-state
+    /// re-evaluation, so this value matches the report of the tick that
+    /// produced the current state. Absent outside a live flight, or when the
+    /// prepared load model cannot be rebuilt or evaluated.
+    pub fn aerodynamic_limits(&self) -> Option<HybridLimits> {
+        let state = self.session.snapshot().tail_flight_state()?;
+        let definition = self.aircraft.as_ref().ok()?.definition();
+        let surfaces = definition.surfaces().ok()?;
+        let prepared = self.prepared.as_ref()?;
+        let loads = prepared.loads(definition, &surfaces).ok()?;
+        loads
+            .evaluate_hybrid(&state.flight_state(), state.incidence())
+            .ok()
+            .map(|evaluation| evaluation.limits())
     }
 
     /// Identifies the retained record source; exhaustion makes further source IDs unavailable.

@@ -609,6 +609,7 @@ fn shortened_contact_search_retains_contact_errors_and_elapsed_time() {
                 PublishedLoad {
                     tail_wrenches: [None; 2],
                     drag_breakdown: DragBreakdown::zero(),
+                    limits: HybridLimits::empty(),
                 },
             ))
         },
@@ -636,6 +637,7 @@ fn shortened_contact_search_retains_contact_errors_and_elapsed_time() {
                         PublishedLoad {
                             tail_wrenches: [None; 2],
                             drag_breakdown: DragBreakdown::zero(),
+                            limits: HybridLimits::empty(),
                         },
                     ))
                 },
@@ -659,6 +661,7 @@ fn shortened_contact_search_retains_contact_errors_and_elapsed_time() {
                     PublishedLoad {
                         tail_wrenches: [None; 2],
                         drag_breakdown: DragBreakdown::zero(),
+                        limits: HybridLimits::empty(),
                     },
                 ))
             },

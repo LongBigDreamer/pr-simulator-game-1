@@ -619,6 +619,9 @@ pub struct GameUiContext<'view> {
     pub record_notification: Option<&'view str>,
     /// Existing game session owner.
     pub session: &'view GameSession,
+    /// Envelope conditions exceeded at the latest tick's published state,
+    /// re-evaluated by the application layer; absent outside a live flight.
+    pub aerodynamic_limits: Option<birdman_game_core::HybridLimits>,
     /// Resume admission from the application-owned live driver and domain session.
     pub resume_available: bool,
     /// Original live-driver failure retained until the flight is replaced.

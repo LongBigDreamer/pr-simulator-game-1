@@ -4,10 +4,12 @@ use birdman_game_app::application::{
     ApplicationError, BackendReadiness, RecordCommand, SessionCommand,
 };
 use birdman_game_core::{
-    AeroError, AerodynamicEvaluationError, AerodynamicStage, ControlMode, DynamicsError,
-    GameSession, HybridError, HybridLimit, HybridSite, HybridSurfaceRole, LoadError, PauseReason,
-    SessionEndReason, SessionPhase, SessionSnapshot, TailFlightTickError, TailFlightTickInput,
-    TailPilotIntent, TailPilotPositionCommand, TailRateTarget, WindError,
+    AeroError, AerodynamicEvaluationError, AerodynamicStage, BodyVector, ControlMode,
+    DynamicsError, FlightState, GameSession, HybridAerodynamicLoad, HybridError, HybridLimit,
+    HybridLimits, HybridModel, HybridSite, HybridSurfaceRole, LoadError, NedPoint, NedVector,
+    PauseReason, SessionEndReason, SessionPhase, SessionSnapshot, TailFlightTickError,
+    TailFlightTickInput, TailIncidence, TailPilotIntent, TailPilotPositionCommand, TailRateTarget,
+    UnitQuaternion, WindError, WindField,
 };
 use birdman_game_format::WaterQuality;
 use birdman_game_format::{
@@ -72,6 +74,7 @@ pub(super) fn context<'view>(
         record_notification: None,
         archived_identity: None,
         session,
+        aerodynamic_limits: None,
         resume_available: session.can_resume(),
         flight_failure: None,
         presentation_available: true,
@@ -6001,4 +6004,75 @@ fn analysis_conditional_charts_follow_record_diagnostics_and_aircraft_supply() {
         assert_eq!(plot.series.len(), series_count, "chart {chart:?}");
         assert!(plot.y_maximum > plot.y_minimum, "chart {chart:?}");
     }
+}
+
+fn out_of_envelope_limits() -> HybridLimits {
+    let selected = birdman_game_app::SelectedAircraft::bundled().unwrap();
+    let definition = selected.definition();
+    let surfaces = definition.surfaces().unwrap();
+    let loads = HybridAerodynamicLoad::try_new(
+        HybridModel::try_new(definition.polar().unwrap(), &surfaces).unwrap(),
+        definition.document().trim.air_density_kg_m3,
+        WindField::uniform(NedVector::zero()),
+    )
+    .unwrap();
+    // A velocity directed 0.5 rad below the body axis puts the datum angle
+    // of attack outside the static table, as in the core report tests.
+    let state = FlightState::try_new(
+        NedPoint::try_new(0.0, 0.0, -10.0).unwrap(),
+        NedVector::try_new(10.0 * 0.5f64.cos(), 0.0, 10.0 * 0.5f64.sin()).unwrap(),
+        UnitQuaternion::IDENTITY,
+        BodyVector::try_new(0.0, 0.0, 0.0).unwrap(),
+        0.0,
+        0.0,
+    )
+    .unwrap();
+    let limits = loads
+        .evaluate_hybrid(&state, TailIncidence::neutral())
+        .unwrap()
+        .limits();
+    assert!(limits.contains(HybridLimit::StaticAlpha));
+    limits
+}
+
+#[test]
+fn envelope_limit_subjects_follow_declaration_order_without_duplicates() {
+    assert!(game_ui_envelope_limit_subjects(HybridLimits::empty()).is_empty());
+    let subjects = game_ui_envelope_limit_subjects(out_of_envelope_limits());
+    assert_eq!(subjects.first(), Some(&"迎角"));
+    let mut deduped = subjects.clone();
+    deduped.dedup();
+    assert_eq!(subjects, deduped);
+}
+
+#[test]
+fn hud_warns_only_while_the_published_state_is_outside_the_validated_envelope() {
+    let session = launched();
+    let platform = platform();
+    let state = GameUiState::default();
+    let has_notice = |context: &GameUiContext<'_>| {
+        game_ui_view(&state, context)
+            .unwrap()
+            .hud
+            .unwrap()
+            .groups
+            .iter()
+            .flat_map(|group| &group.nodes)
+            .any(|node| node.id == "hud-envelope-limit")
+    };
+    let mut context = context(&session, difficulty(), &platform);
+    assert!(!has_notice(&context));
+    context.aerodynamic_limits = Some(HybridLimits::empty());
+    assert!(!has_notice(&context));
+    context.aerodynamic_limits = Some(out_of_envelope_limits());
+    assert!(has_notice(&context));
+    let view = game_ui_view(&state, &context).unwrap();
+    let notice = hud_node(view.hud.as_ref().unwrap(), "hud-envelope-limit");
+    assert_eq!(notice.label, "飛行モデル");
+    let GameUiHudNodeContent::Text { value, tone } = &notice.content else {
+        panic!("envelope notice must be a text node");
+    };
+    assert_eq!(*tone, GameUiHudTone::Warning);
+    assert!(value.starts_with("検証域外（"), "{value}");
+    assert!(value.contains("迎角"), "{value}");
 }

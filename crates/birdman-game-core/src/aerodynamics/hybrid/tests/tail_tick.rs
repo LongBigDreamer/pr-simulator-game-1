@@ -544,3 +544,45 @@ fn tail_tick_contact_interpolates_body_and_pilot_at_one_time_with_interval_input
         )
     );
 }
+
+#[test]
+fn tail_tick_report_publishes_limits_of_the_published_state() {
+    let fixture = Fixture::new(4);
+    let surfaces = fixture.surfaces();
+    let load = HybridAerodynamicLoad::try_new(
+        HybridModel::try_new(fixture.polar(), &surfaces).unwrap(),
+        1.2,
+        WindField::uniform(NedVector::zero()),
+    )
+    .unwrap();
+    let contacts = [BodyPoint::origin()];
+    let geometry = WaterContactGeometry::try_new(&contacts).unwrap();
+    let inside = advance_tail_flight_tick_with_contact_report(
+        &aircraft(),
+        initial_state(-10.0, [10.0, 0.0, 0.0], [0.0; 3]),
+        config(ControlMode::Manual),
+        input([0.0; 2], TailPilotPositionCommand::Hold),
+        &load,
+        geometry,
+    )
+    .unwrap();
+    assert_eq!(inside.aerodynamic_limits(), HybridLimits::empty());
+    let outside = advance_tail_flight_tick_with_contact_report(
+        &aircraft(),
+        initial_state(
+            -10.0,
+            [10.0 * libm::cos(0.5), 0.0, 10.0 * libm::sin(0.5)],
+            [0.0; 3],
+        ),
+        config(ControlMode::Manual),
+        input([0.0; 2], TailPilotPositionCommand::Hold),
+        &load,
+        geometry,
+    )
+    .unwrap();
+    assert!(
+        outside
+            .aerodynamic_limits()
+            .contains(HybridLimit::StaticAlpha)
+    );
+}

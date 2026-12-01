@@ -44,7 +44,7 @@ pub use aerodynamics::{
 };
 pub use aerodynamics_contract::{
     AeroError, AerodynamicEvaluationError, AerodynamicStage, HybridError, HybridFlowKind,
-    HybridLimit, HybridSite, HybridSurfaceRole,
+    HybridLimit, HybridLimits, HybridSite, HybridSurfaceRole,
 };
 pub use contact::{
     ContactError, TailContactShapeProvider, WaterContactGeometry, WingBendingFactor,

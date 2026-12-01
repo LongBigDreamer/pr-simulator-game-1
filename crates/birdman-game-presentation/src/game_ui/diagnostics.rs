@@ -1,6 +1,6 @@
 use birdman_game_core::{
-    AeroError, AerodynamicEvaluationError, DynamicsError, HybridError, HybridLimit, HybridSite,
-    HybridSurfaceRole, LoadError, SessionEndReason, TailFlightTickError, WindError,
+    AeroError, AerodynamicEvaluationError, DynamicsError, HybridError, HybridLimit, HybridLimits,
+    HybridSite, HybridSurfaceRole, LoadError, SessionEndReason, TailFlightTickError, WindError,
 };
 
 /// Shared result explanation, separate from the preserved technical cause.
@@ -32,6 +32,35 @@ pub fn game_ui_failure_summary(failure: Option<TailFlightTickError>) -> &'static
         },
         _ => "機体の運動計算を継続できなかった。詳細は技術情報で確認できる。",
     }
+}
+
+/// Concise pilot-facing subjects of the envelope conditions recorded at the
+/// published state, in declaration order. Flow variants that share a subject
+/// are named once. The incidence conditions never appear in a recorded set;
+/// they remain construction errors of the incidence type.
+pub fn game_ui_envelope_limit_subjects(limits: HybridLimits) -> Vec<&'static str> {
+    let mut subjects: Vec<&'static str> = Vec::new();
+    for limit in HybridLimits::ALL {
+        if !limits.contains(limit) {
+            continue;
+        }
+        let subject = match limit {
+            HybridLimit::StaticAlpha => "迎角",
+            HybridLimit::UndefinedReference => "基準迎角",
+            HybridLimit::GlobalBeta => "横滑り角",
+            HybridLimit::ElevatorIncidence => "水平尾翼の取付角",
+            HybridLimit::RudderIncidence => "垂直尾翼の取付角",
+            HybridLimit::LocalAlphaDifference => "局所迎角差",
+            HybridLimit::ControlledAlphaDifference => "尾翼の局所迎角",
+            HybridLimit::LocalSpanAngle(_) => "局所スパン角",
+            HybridLimit::LocalForward(_) => "局所前進流",
+            HybridLimit::LocalSpeed => "局所速度",
+        };
+        if subjects.last() != Some(&subject) {
+            subjects.push(subject);
+        }
+    }
+    subjects
 }
 
 fn hybrid_summary(error: HybridError) -> &'static str {
