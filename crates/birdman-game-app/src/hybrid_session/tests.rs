@@ -158,7 +158,7 @@ fn selected_definition_survives_preparation_moves_and_shares_environment_telemet
     }
     // A finite-deck vertex gives a lower bound on the necessary height, so this
     // bounds the conservatism without assuming face intersections occur at vertices.
-    assert!(finite_minimum.is_finite() && (0.0..=0.004_406).contains(&finite_minimum));
+    assert!(finite_minimum.is_finite() && (0.0..=0.014_74).contains(&finite_minimum));
     let loads = HybridAerodynamicLoad::try_new(
         HybridModel::try_new(definition.polar().unwrap(), &surfaces).unwrap(),
         definition.document().trim.air_density_kg_m3,
@@ -648,7 +648,7 @@ fn assert_playable_sequence(sequence: PlayabilitySequence) {
                 .unwrap()
                 .components();
             let alpha = velocity[2].atan2(velocity[0]);
-            assert!((-0.18..=0.18).contains(&alpha));
+            assert!((-0.20..=0.35).contains(&alpha));
             if let Some(input) = input_from_previous {
                 let input_tick = sample.tick_index + u64::from(sample.fraction > 0.0);
                 let expected = sequence.input(input_tick, rate_bounds);

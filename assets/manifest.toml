@@ -12,9 +12,9 @@ processing = "Original SVG vector artwork; no external source transformation; UT
 
 [[assets]]
 path = "assets/aircraft/playable-glider-v7.json"
-sha256 = "fb14908ba23089d520fae357ff07f4575857ebebbf93a9f28db3621165b8794d"
-source = "Original fictional glider parameters and procedural structural definition"
-source_version = "Aircraft document schema 5; physical model 8"
+sha256 = "a87b08448c3dceda38418de8140418f3b4ecbe98d02f9a98b9b0f825007f64c9"
+source = "Analytic conversion of the TORICA 26th REWRITE published design data (torica-org/torica-sim2026-unity, src/AircraftData) into the game aircraft format; structural definition retained from the previous bundled aircraft"
+source_version = "Aircraft document schema 5; physical model 9"
 license = "MIT"
 license_url = "../LICENSE"
 attribution = "pr-simulator-game contributors"

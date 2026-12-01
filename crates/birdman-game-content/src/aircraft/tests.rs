@@ -75,11 +75,11 @@ fn registered_aircraft_integrates_post_stall_reverse_and_low_speed_flow() {
 #[test]
 fn bundled_aircraft_prepares_its_nonrectangular_broken_dihedral_surfaces() {
     let definition = playable_aircraft().unwrap();
-    assert_eq!(definition.document().model_version, 8);
+    assert_eq!(definition.document().model_version, 9);
     let surfaces = definition.surfaces().unwrap();
     let wing = surfaces[0].geometry();
-    assert_eq!(wing.sections().len(), 69);
-    assert!((wing.projected_span_m() - 20.863).abs() < 1.0e-12);
+    assert_eq!(wing.sections().len(), 33);
+    assert!((wing.projected_span_m() - 24.907).abs() < 1.0e-12);
     let independent_area = wing
         .sections()
         .windows(2)
@@ -90,7 +90,7 @@ fn bundled_aircraft_prepares_its_nonrectangular_broken_dihedral_surfaces() {
         })
         .sum::<f64>();
     assert!((wing.projected_area_m2() - independent_area).abs() < 1.0e-12);
-    assert!(wing.sections()[0].chord_m() < wing.sections()[34].chord_m());
+    assert!(wing.sections()[0].chord_m() < wing.sections()[16].chord_m());
     assert!(wing.surface_area_m2() > wing.projected_area_m2());
     for surface in surfaces {
         let geometry = surface.geometry();
@@ -111,16 +111,16 @@ fn bundled_aircraft_prepares_its_nonrectangular_broken_dihedral_surfaces() {
     let fin = surfaces[2].geometry();
     assert_eq!(
         fin.sections()[0].quarter_chord().components(),
-        [-3.6, 0.0, -0.45]
+        [-3.5, 0.0, -1.275]
     );
     assert_eq!(
         fin.sections()[1].quarter_chord().components(),
-        [-3.6, 0.0, 0.25]
+        [-3.5, 0.0, 0.075]
     );
     assert!(
         fin.sections()
             .iter()
-            .all(|section| section.chord_m() == 0.7142857142857143)
+            .all(|section| section.chord_m() == 0.4979027903703703)
     );
     // The previous arm is reconstructed from the same coefficients and sections;
     // uniform translation changes r x F without changing a stationary strip's force.
