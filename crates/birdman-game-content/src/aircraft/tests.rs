@@ -306,3 +306,77 @@ fn registered_trim_balances_the_complete_hybrid_load_at_the_actual_dynamics_boun
         );
     }
 }
+
+#[test]
+fn definition_with_height_levels_prepares_and_reflects_levels() {
+    use birdman_game_core::{BodyVector, GroundEffect, HybridModel};
+
+    // Clone the registered aircraft and add one height level whose rows are
+    // the free-air rows with lift shifted by a constant offset.
+    let mut document = playable_aircraft().unwrap().document().clone();
+    let offset = 0.25;
+    let level_rows: Vec<_> = document
+        .polar
+        .rows
+        .iter()
+        .map(|row| {
+            let mut row = *row;
+            row.lift += offset;
+            row
+        })
+        .collect();
+    document.polar.height_levels.push(
+        birdman_game_format::aircraft::AircraftPolarHeightLevelDocument {
+            height_ratio: 0.1,
+            rows: level_rows,
+        },
+    );
+
+    // Preparation itself runs the level path (height_levels, polar_with_levels,
+    // HybridModel construction and trim) inside from_document.
+    let definition = AircraftDefinition::from_document(document).unwrap();
+
+    // (a) The level is exposed with its height ratio.
+    let height_levels = definition.height_levels().unwrap();
+    assert_eq!(height_levels.len(), 1);
+    assert_eq!(height_levels[0].height_ratio(), 0.1);
+
+    // (b) coefficients_at_height reflects the level rows.
+    let polar = definition.polar_with_levels(&height_levels).unwrap();
+    let free_air = polar.coefficients_at_height(0.0, 1.0).unwrap();
+    let at_level = polar.coefficients_at_height(0.0, 0.1).unwrap();
+    assert!((at_level.lift() - (free_air.lift() + offset)).abs() < 1.0e-12);
+    // Below the lowest level the value clamps to that level.
+    let below = polar.coefficients_at_height(0.0, 0.05).unwrap();
+    assert!((below.lift() - at_level.lift()).abs() < 1.0e-12);
+    // Halfway between the level and free air the offset is halved.
+    let midway = polar.coefficients_at_height(0.0, 0.55).unwrap();
+    assert!((midway.lift() - (free_air.lift() + 0.5 * offset)).abs() < 1.0e-12);
+
+    // (e) The offset appears in a body-velocity load evaluation at low height
+    // and is absent in free air.
+    let reference = polar.reference();
+    let dynamic_area = 0.5 * 1.225 * 10.0 * 10.0 * reference.area_square_meters();
+    let velocity = BodyVector::try_new(10.0, 0.0, 0.0).unwrap();
+    let low = GroundEffect::from_height_above_surface(1.0, reference.span_meters()).unwrap();
+    let low_force = polar
+        .evaluate_body_velocity(velocity, 1.225, low)
+        .unwrap()
+        .wrench()
+        .force_body_newtons()
+        .components();
+    let free_force = polar
+        .evaluate_body_velocity(velocity, 1.225, GroundEffect::FREE_AIR)
+        .unwrap()
+        .wrench()
+        .force_body_newtons()
+        .components();
+    assert!(((low_force[2] - free_force[2]) + dynamic_area * offset).abs() < 1.0e-6);
+
+    // (c) Trim still succeeds (it solves the free-air operating point).
+    definition.trim().unwrap();
+
+    // (d) The hybrid model builds over the level-carrying polar.
+    let surfaces = definition.surfaces().unwrap();
+    HybridModel::try_new(polar, &surfaces).unwrap();
+}
