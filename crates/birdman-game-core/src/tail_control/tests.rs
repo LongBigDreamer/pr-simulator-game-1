@@ -18,7 +18,7 @@ fn cooperative_candidate_checks_hardware_and_admits_the_actual_interval() {
         0.6,
     )
     .with_angle_of_attack_guard(
-        TailAngleOfAttackGuard::try_new([-0.09, 0.09], 0.0, 1.0, 1.6).unwrap(),
+        TailAngleOfAttackGuard::try_new([-0.09, 0.09], 0.0, 0.5, 1.0, 1.6).unwrap(),
     );
     let memory = TailControllerState::try_new(Some(0.3)).unwrap();
     let previous = TailIncidence::try_new(0.03, -0.02).unwrap();
@@ -553,4 +553,97 @@ fn pilot_position_inverse_rejects_targets_from_a_different_physical_travel() {
         );
         assert_eq!(target.position_m(), position);
     }
+}
+
+/// Pre-parameterization pilot-position projection, with the onset fixed at
+/// the midpoint of the trim-to-endpoint headroom.
+fn legacy_project_pilot_position(
+    alpha_interval_rad: [f64; 2],
+    trim_alpha_rad: f64,
+    preview_seconds: f64,
+    requested_position_m: f64,
+    trim_position_m: f64,
+    datum_alpha_rad: f64,
+    observed_pitch_rad_per_second: f64,
+) -> f64 {
+    let retained_fraction = if requested_position_m < trim_position_m {
+        let risk_alpha = datum_alpha_rad + preview_seconds * observed_pitch_rad_per_second.max(0.0);
+        let onset_alpha = 0.5 * trim_alpha_rad + 0.5 * alpha_interval_rad[1];
+        ((alpha_interval_rad[1] - risk_alpha) / (alpha_interval_rad[1] - onset_alpha))
+            .clamp(0.0, 1.0)
+    } else if requested_position_m > trim_position_m {
+        let risk_alpha = datum_alpha_rad + preview_seconds * observed_pitch_rad_per_second.min(0.0);
+        let onset_alpha = 0.5 * alpha_interval_rad[0] + 0.5 * trim_alpha_rad;
+        ((risk_alpha - alpha_interval_rad[0]) / (onset_alpha - alpha_interval_rad[0]))
+            .clamp(0.0, 1.0)
+    } else {
+        return requested_position_m;
+    };
+    if retained_fraction == 1.0 {
+        requested_position_m
+    } else if retained_fraction == 0.0 {
+        trim_position_m
+    } else {
+        trim_position_m * (1.0 - retained_fraction) + requested_position_m * retained_fraction
+    }
+}
+
+#[test]
+fn guard_onset_fraction_is_validated_and_exposed() {
+    assert_eq!(
+        TailAngleOfAttackGuard::try_new([-0.09, 0.09], 0.0, f64::NAN, 1.0, 1.6),
+        Err(crate::ActuatorError::NonFinite)
+    );
+    for fraction in [1.0, -0.25] {
+        assert_eq!(
+            TailAngleOfAttackGuard::try_new([-0.09, 0.09], 0.0, fraction, 1.0, 1.6),
+            Err(crate::ActuatorError::InvalidLimit)
+        );
+    }
+    let guard = TailAngleOfAttackGuard::try_new([-0.09, 0.09], 0.0, 0.0, 1.0, 1.6).unwrap();
+    assert_eq!(guard.pilot_position_onset_fraction(), 0.0);
+    let guard = TailAngleOfAttackGuard::try_new([-0.09, 0.09], 0.0, 0.25, 1.0, 1.6).unwrap();
+    assert_eq!(guard.pilot_position_onset_fraction(), 0.25);
+}
+
+#[test]
+fn guard_midpoint_onset_reproduces_the_previous_projection() {
+    let interval = [-0.09, 0.09];
+    let trim_alpha = 0.04;
+    let guard = TailAngleOfAttackGuard::try_new(interval, trim_alpha, 0.5, 1.0, 1.6).unwrap();
+    for requested in [-0.3, -0.1, 0.0, 0.1, 0.3] {
+        for datum_alpha in [-0.05, 0.0, 0.04, 0.08] {
+            for pitch_rate in [-0.05, 0.0, 0.03, 0.09] {
+                let projected =
+                    guard.project_pilot_position(requested, 0.0, datum_alpha, pitch_rate);
+                let legacy = legacy_project_pilot_position(
+                    interval,
+                    trim_alpha,
+                    1.0,
+                    requested,
+                    0.0,
+                    datum_alpha,
+                    pitch_rate,
+                );
+                assert!(
+                    (projected - legacy).abs() <= 1e-12,
+                    "requested={requested} datum={datum_alpha} q={pitch_rate}: {projected} vs {legacy}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn guard_onset_fraction_moves_the_attenuation_onset() {
+    // Trim alpha 0 and risk alpha 0.03: an onset fraction of 0.5 keeps the
+    // request fully, while 0.25 starts attenuation before the risk point.
+    let retained = |fraction: f64| {
+        let guard =
+            TailAngleOfAttackGuard::try_new([-0.09, 0.09], 0.0, fraction, 1.0, 1.6).unwrap();
+        guard.project_pilot_position(-0.2, 0.0, 0.03, 0.0)
+    };
+    assert_eq!(retained(0.5), -0.2);
+    let expected_retained = (0.09_f64 - 0.03) / (0.09 - 0.25 * 0.09);
+    assert!((retained(0.25) - (-0.2 * expected_retained)).abs() <= 1e-12);
 }

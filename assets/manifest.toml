@@ -192,7 +192,7 @@ processing = "tools/world-build/build_biwa_world.py; WGS84 origin 35.294075,136.
 
 [[assets]]
 path = "assets/controllers/default-rate-v1.json"
-sha256 = "8094c4ed598565cceaa5ef03c3d84c036dbebb42245d1e581763e29bddeb4f0d"
+sha256 = "8d5e2f5044d9c5948c31b414079475cf01c1134ad4b8070eedf9c443d327da4c"
 source = "Original two-axis rate controller settings"
 source_version = "Controller document schema 1"
 license = "MIT"

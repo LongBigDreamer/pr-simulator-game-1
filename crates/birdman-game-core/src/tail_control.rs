@@ -136,21 +136,29 @@ impl TailRateTarget {
 pub struct TailAngleOfAttackGuard {
     alpha_interval_rad: [f64; 2],
     trim_alpha_rad: f64,
+    pilot_position_onset_fraction: f64,
     preview_seconds: f64,
     pitch_gain_seconds: f64,
 }
 
 impl TailAngleOfAttackGuard {
-    /// Validates an inner alpha band, interior trim alpha, positive preview and recovery gain.
+    /// Validates an inner alpha band, interior trim alpha, a pilot-position
+    /// onset fraction in [0,1), positive preview and recovery gain.
     pub fn try_new(
         alpha_interval_rad: [f64; 2],
         trim_alpha_rad: f64,
+        pilot_position_onset_fraction: f64,
         preview_seconds: f64,
         pitch_gain_seconds: f64,
     ) -> Result<Self, ActuatorError> {
         if !alpha_interval_rad
             .into_iter()
-            .chain([trim_alpha_rad, preview_seconds, pitch_gain_seconds])
+            .chain([
+                trim_alpha_rad,
+                pilot_position_onset_fraction,
+                preview_seconds,
+                pitch_gain_seconds,
+            ])
             .all(f64::is_finite)
         {
             return Err(ActuatorError::NonFinite);
@@ -160,6 +168,7 @@ impl TailAngleOfAttackGuard {
             || alpha_interval_rad[1] >= core::f64::consts::FRAC_PI_2
             || trim_alpha_rad <= alpha_interval_rad[0]
             || trim_alpha_rad >= alpha_interval_rad[1]
+            || !(0.0..1.0).contains(&pilot_position_onset_fraction)
             || preview_seconds <= 0.0
             || pitch_gain_seconds <= 0.0
         {
@@ -168,6 +177,7 @@ impl TailAngleOfAttackGuard {
         Ok(Self {
             alpha_interval_rad,
             trim_alpha_rad,
+            pilot_position_onset_fraction,
             preview_seconds,
             pitch_gain_seconds,
         })
@@ -181,6 +191,12 @@ impl TailAngleOfAttackGuard {
     /// Returns the initial trim datum alpha used to distinguish opposing pilot-position biases.
     pub const fn trim_alpha_rad(self) -> f64 {
         self.trim_alpha_rad
+    }
+
+    /// Returns the fraction of the trim-to-endpoint alpha headroom where
+    /// pilot-position attenuation begins, in [0,1).
+    pub const fn pilot_position_onset_fraction(self) -> f64 {
+        self.pilot_position_onset_fraction
     }
 
     /// Returns the body-rate preview horizon in seconds.
@@ -226,13 +242,17 @@ impl TailAngleOfAttackGuard {
         let retained_fraction = if requested_position_m < trim_position_m {
             let risk_alpha =
                 datum_alpha_rad + self.preview_seconds * observed_pitch_rad_per_second.max(0.0);
-            let onset_alpha = 0.5 * self.trim_alpha_rad + 0.5 * self.alpha_interval_rad[1];
+            let onset_alpha = self.trim_alpha_rad
+                + self.pilot_position_onset_fraction
+                    * (self.alpha_interval_rad[1] - self.trim_alpha_rad);
             ((self.alpha_interval_rad[1] - risk_alpha) / (self.alpha_interval_rad[1] - onset_alpha))
                 .clamp(0.0, 1.0)
         } else if requested_position_m > trim_position_m {
             let risk_alpha =
                 datum_alpha_rad + self.preview_seconds * observed_pitch_rad_per_second.min(0.0);
-            let onset_alpha = 0.5 * self.alpha_interval_rad[0] + 0.5 * self.trim_alpha_rad;
+            let onset_alpha = self.trim_alpha_rad
+                + self.pilot_position_onset_fraction
+                    * (self.alpha_interval_rad[0] - self.trim_alpha_rad);
             ((risk_alpha - self.alpha_interval_rad[0]) / (onset_alpha - self.alpha_interval_rad[0]))
                 .clamp(0.0, 1.0)
         } else {
