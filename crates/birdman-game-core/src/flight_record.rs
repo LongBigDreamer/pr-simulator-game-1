@@ -238,8 +238,20 @@ impl core::error::Error for FlightRecordQueryError {}
 pub type FlightRecord =
     FlightRecordStorage<FlightRecordHeader, FlightRecordSample, FlightRecordFinalization>;
 
+/// Samples reserved when a flight record is created. This is a
+/// preallocation only, not a limit: the buffer keeps growing past it
+/// without bound. The size covers ordinary platform flights (about
+/// 41 s at 100 Hz) so the per-tick recording path stays free of
+/// reallocation for them.
+#[cfg(not(verus_only))]
+const INITIAL_FLIGHT_RECORD_SAMPLE_CAPACITY: usize = 4_096;
+
 #[cfg(verus_only)]
 verus! {
+    /// Mirror of the preallocation size declared above for non-proof
+    /// builds; the two declarations must stay equal.
+    pub const INITIAL_FLIGHT_RECORD_SAMPLE_CAPACITY: usize = 4_096;
+
     impl FlightRecordHeader {
         /// Projects the executable header validator without exposing its implementation.
         pub closed spec fn valid(self) -> bool { self.is_valid() }
@@ -299,11 +311,13 @@ verus! {
 #[cfg_attr(verus_only, verus_verify)]
 impl FlightRecord {
     /// Validates the public header before recording begins; the sample
-    /// buffer starts empty and grows with the flight.
+    /// buffer starts empty, pre-reserves the initial capacity below, and
+    /// keeps growing with the flight past that capacity.
     #[cfg_attr(verus_only, verus_spec(outcome =>
         ensures match outcome {
             Ok(record) => record.empty_for(header),
             Err(FlightRecordError::InvalidHeader) => !header.valid(),
+            Err(FlightRecordError::AllocationFailed) => header.valid(),
             _ => false,
         },
     ))]
@@ -311,9 +325,14 @@ impl FlightRecord {
         if !header.is_valid() {
             return Err(FlightRecordError::InvalidHeader);
         }
+        let mut samples = Vec::new();
+        match samples.try_reserve(INITIAL_FLIGHT_RECORD_SAMPLE_CAPACITY) {
+            Ok(()) => {}
+            Err(_) => return Err(FlightRecordError::AllocationFailed),
+        }
         Ok(Self {
             header,
-            samples: Vec::new(),
+            samples,
             finalization: None,
         })
     }

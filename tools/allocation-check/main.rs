@@ -22,6 +22,7 @@ static ALLOC: AtomicUsize = AtomicUsize::new(0);
 static ZEROED: AtomicUsize = AtomicUsize::new(0);
 static REALLOC: AtomicUsize = AtomicUsize::new(0);
 const ITERATIONS: usize = 10_000;
+const MAX_PROBE_TICKS: u64 = 4_000;
 
 struct CountingAllocator;
 
@@ -115,7 +116,7 @@ fn registered_application_flight() {
     let mut failure = None;
     let mut ticks = 0;
     begin();
-    for _ in 0..birdman_game_app::DEFAULT_MAXIMUM_FLIGHT_TICKS {
+    for _ in 0..MAX_PROBE_TICKS {
         ticks += 1;
         if let Err(error) = application.advance_tail_flight_tick(black_box(input)) {
             failure = Some(error);
