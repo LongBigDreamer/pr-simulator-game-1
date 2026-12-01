@@ -72,8 +72,11 @@ impl Session {
         )
         .map_err(|_| ())?;
         if init.flags & 1 != 0 {
+            // ABI 1 carries no onset slot; the onset stays at the midpoint
+            // of the trim-to-endpoint headroom, as before the parameter
+            // was added to the core guard.
             profile = profile.with_angle_of_attack_guard(
-                TailAngleOfAttackGuard::try_new([v[61], v[62]], v[56], v[63], v[64])
+                TailAngleOfAttackGuard::try_new([v[61], v[62]], v[56], 0.5, v[63], v[64])
                     .map_err(|_| ())?,
             );
         }

@@ -86,7 +86,7 @@ u_n=K_p e_n+I_n+K_d D_n
 ### 迎角と身体目標のsoft保護
 
 - `TailAngleOfAttackGuard`は検証済みprofileに保持するoptional policyである。
-- 公開Playableの設定はdatum alpha運用帯[-0.09,+0.09] rad、preview 1.0 s、pitch gain 1.6 sとし、基準alphaはtrimのdatum alphaである。
+- 公開Playableの設定はdatum alpha運用帯[-0.09,+0.09] rad、身体目標の絞り込み開始割合0.5、preview 1.0 s、pitch gain 1.6 sとし、基準alphaはtrimのdatum alphaである。
 - Manual・Shared・Automaticに同じpolicyを適用し、元のauthority、q/r gain、slewを維持する。
 - これらは通常運用帯へ操縦を補助する合成controllerの設計値である。
 
@@ -106,7 +106,7 @@ rudder要求はこのalpha policyで変更しない。
 - 身体目標は初期trim位置を基準とし、危険側のbiasだけを連続的に絞る。
 - 後方biasはnose-up・alpha増加側、前方biasはnose-down・alpha減少側である。
 - 上側riskは`alpha + preview × max(q, 0)`、下側riskは`alpha + preview × min(q, 0)`とする。
-- trim alphaから各運用端までのheadroomの後半で、残すbias係数を1から0へ下げる。
+- 絞り込みの開始点はcontroller JSONの`pilot_position_onset_fraction`が定める。開始点はtrim alphaから各運用端までのheadroomへこの割合を進めた位置であり、開始点から運用端までの間で残すbias係数を1から0へ下げる。同梱設定の0.5はheadroomの後半を意味する。
 - 運用端ではtrim targetへ戻す。
 - 反対側の身体目標は変更せず、固定normalized capを追加しない。
 
