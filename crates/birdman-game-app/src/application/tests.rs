@@ -1588,7 +1588,7 @@ fn demo_record_flies_a_gentle_arc_to_water_contact() {
     );
     let duration = record.duration_seconds().unwrap();
     assert!(
-        (20.0..=28.0).contains(&duration),
+        (20.0..=34.0).contains(&duration),
         "demo duration {duration} s"
     );
     let positions: Vec<[f64; 3]> = record

@@ -372,37 +372,38 @@ D_i=q_i S_{projected,i}\left(C_{D0}+\phi_i\frac{C_{L,i}^2}{\pi AR_s e}\right)
 
 ## 公開Playableモデル
 
-- 公開既定は`bpg041-playable-hybrid-mock`のmodel 8、catalog 10 / scenario 11、`bpg040-tail-rate-feedback`のcontroller 4である。
+- 公開既定は`bpg042-playable-hybrid-rewrite`のmodel 9、catalog 10 / scenario 11、`bpg040-tail-rate-feedback`のcontroller 4である。
 - `assets/aircraft/playable-glider-v7.json`が質量・慣性・section・strip・anchor・全機polar・構造材寸法・視点mountを定義する。contentの`AircraftDefinition`が検証済みdocumentと借用viewのstorageを所有する。
-- 機体慣性はdatumまわりでdiag(643, 81, 695) kg·m²とする。[BR Simulatorの固定revisionにあるQX-18設定](https://github.com/mtkbirdman/mtkbirdman.com/blob/736fa36bcb3bfd65c7808b19e9d215682af2671a/BirdmanRallySim/Plane/AerodynamicCalculator.cs#L224-L240)をFRDへ変換した公開シミュレーターのデータ（総質量93.875 kg、重心まわりの対角成分876.5、76.0、946.5 kg·m²）を基に、ゲーム用の推定値を設定した。ロールとヨーは質量比100/93.875と翼幅比20.863/25.133の二乗を掛け、ピッチは質量比のみを掛けて整数へ丸める。元の積慣性$I_{xz}=-5.960607$ kg·m²を0とする対角近似を用いる。パイロットは中立位置でdatum上の点質量として合成するため、この位置では機体値が全機値と一致する。
+- 公開既定の諸元は、TORICA 26代目REWRITEの公開設計データ（torica-org/torica-sim2026-unityの`src/AircraftData`）を解析的に換算した。質量・平面形・尾翼寸法・巡航点・安定微係数は同データの公表値を用い、全機polarは微係数集合から構成した。polarの`method`は列挙のうち最も近い`lifting_line`とし、表自体は揚力線計算の新規実行ではない。
+- 機体慣性はdatumまわりでdiag(993.02176, 50.7894, 1028.25364) kg·m²とする。REWRITEの公表慣性テンソル$(I_{xx}, I_{yy}, I_{zz}) = (993.02176, 50.7894, 1028.25364)$ kg·m²をそのまま用いる。公表値の主軸回転$-5.102°$は対角近似として省略し、暗に含まれる積慣性は約3.1 kg·m²（対角成分の約0.3%）である。質量は機体47 kg（REWRITEの空虚質量）、パイロット57 kg（総質量104 kgとの差）とする。パイロットは中立位置でdatum上の点質量として合成するため、この位置では機体値が全機値と一致する。
 - 内蔵コントローラはcontroller 4のgainを用いる。角速度から舵角への定常的な換算関係と、慣性で変わる角加速度・過渡応答を区別する。gainを慣性比だけで縮小する換算は採用せず、操縦支援を含む実tick経路の試験で挙動を確認する。
 - 定常滑空は汎用の`SteadyGlideTrim`が、質量モデル・全機polar・`SteadyGlideConditions`から求める。指定した迎角区間で力の釣合を解き、合成重心まわりのモーメントを満たすパイロット位置を求める。
-- 発進CGの水平投影は台前縁中央とし、既trim姿勢・実対気速度の曲げ・中立舵角による全接触外形を台の支持平面より上へ置く高さを共有appで導出する。登録形状では有限台に対する保守的な高さの余裕は4.406 mm以下。初速は確定位置の風をtrim対気速度へ一度加算する。
+- 発進CGの水平投影は台前縁中央とし、既trim姿勢・実対気速度の曲げ・中立舵角による全接触外形を台の支持平面より上へ置く高さを共有appで導出する。登録形状では有限台に対する保守的な高さの余裕は14.74 mm以下。初速は確定位置の風をtrim対気速度へ一度加算する。
 - 現行catalog・scenario・controllerの組合せを登録する。保存snapshotは記録時のデータから閲覧する。
 
 | 面 | 投影面積 / span / MAC [SI] | strip | body quarter-chordとframe |
 |---|---|---|---|
-| 主翼 | 約17.5551 / 20.863 / 0.90170 | 全sectionとstrip境界で分割 | 69断面のテーパー翼・二段折れ上反角 |
-| 水平尾翼 | 2.5 / 3.4 / 2.5/3.4 | 8 | $(-3.6,y,0.1)$、body frame |
-| 垂直尾翼 | 0.5 / 0.7 / 0.5/0.7 | 4 | $(-3.6,0,z)$、$z\in[-0.45,0.25]$、$R_x(\pi/2)$ |
+| 主翼 | 約18.891 / 24.907 / 0.816 | 全sectionとstrip境界で分割 | 33断面のテーパー翼・二段折れ上反角 |
+| 水平尾翼 | 1.8126 / 3.36 / 0.53946 | 8 | $(-2.9,y,0.1)$、body frame |
+| 垂直尾翼 | 0.67217 / 1.35 / 0.49790 | 4 | $(-3.5,0,z)$、$z\in[-1.275,0.075]$、$R_x(\pi/2)$ |
 
 - 作用点は各区間の面積重心とし、線型に変化する翼弦・sweep・上反角から求める。
 - 投影面積、実面積、MAC、局所frameを同じsectionから導出する。
 - body alpha=0・正の前進流を各frameへ変換した幾何alphaをanchorへ保持する。
-- anchor CLは主翼0.70、水平尾翼-0.225、垂直尾翼0とし、面全体の $AR=b^2/S$ から有限翼slopeを求める。
+- anchor CLは主翼0.79638、水平尾翼-0.12406、垂直尾翼0とし、面全体の $AR=b^2/S$ から有限翼slopeを求める。主翼と水平尾翼のanchorは、巡航点の揚力分解とモーメント釣合から求めた各面単独の$C_L$である。
 - 全機参照の $S,b,c$ は主翼の投影面積・span・MACから導出し、参照点は $P=O$、moment軸は`WindAtBetaZero`とする。
 
 - 機体40 kg、パイロット60 kg、datum慣性 $\operatorname{diag}(900,1000,980)$ kg m²を合成入力とする。
 - パイロットの $y=z=0$、前後範囲±0.4 m、最大速度0.3 m/s、最大加速度0.8 m/s²を使用する。
 
-- datum alphaの校正表は[-0.18,+0.18] rad、約±10.31°を覆う。
+- datum alphaの校正表は[-0.20,+0.35] rad、約-11.46°〜+20.05°を覆う。失速点は$C_{LMAX}=1.7$へ達する$\alpha=0.14922$ radに置き、失速後は緩やかな$C_L$低下を仮定として置く。
 - finの参照span角・各proxyの局所流・control込み迎角差は、通常式からplate荷重へC1接続する。機械的な尾翼角・slewの限界は機体JSONのactuator契約を適用する。
 
-- 全機の9節点・7係数列をJSONに保持し、迎角順序、有限値、抗力等の物理境界を検証する。
+- 全機の11節点・7係数列をJSONに保持し、迎角順序、有限値、抗力等の物理境界を検証する。
 - 実行時は保存された全機係数のPWL補間と局所荷重差を評価する。表外は固定baselineへ連続に接続する。
 
 - trimは生成済みPWL列に対して求める。
-- $V=9.7$ m/s、$\rho=1.225$ kg/m³、$g=9.80665$ m/s²、alpha探索区間[0,0.06] radを使用する。
+- $V=10.6$ m/s、$\rho=1.15$ kg/m³、$g=9.80665$ m/s²、alpha探索区間[-0.02,0.10] radを使用する。密度は琵琶湖（標高約85 m）・7月の条件として、85 mのISA気圧と30 °Cから求めた約1.153 kg/m³を丸めた値である。
 - datum荷重と合成重心まわりモーメントの釣合いからパイロット位置を計算する。
 - 中立・`Hold`の初期目標はtrim位置とし、身体mappingの両端は±0.4 mである。
 - controllerのsoft迎角保護は[飛行制御](flight-control.md#迎角と身体目標のsoft保護)に従う。

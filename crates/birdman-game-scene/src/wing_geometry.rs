@@ -358,9 +358,9 @@ mod tests {
         let source_definition = birdman_game_content::playable_aircraft().unwrap();
         let deflections = [
             0.0,
-            0.183672825514125,
-            0.2836518607266398,
-            0.3865168887081755,
+            0.3250216078328314,
+            0.5019413382468869,
+            0.6839680299512448,
         ];
         let dihedral = |span: f64| {
             wing(&source_definition)
@@ -372,7 +372,7 @@ mod tests {
                     .unwrap()
                     .quarter_chord_frd_m[2]
         };
-        let rises = [0.0, 0.0500712, 0.1439547, 0.3943107];
+        let rises = [0.0, 0.05952000000000002, 0.15346666666666675, 0.394];
         let factor = WingBendingFactor::try_new(1.0).unwrap();
         for (index, fraction) in [0.0, 0.6, 0.8, 1.0].into_iter().enumerate() {
             let span = half_span(&source_definition) * fraction;
@@ -384,7 +384,7 @@ mod tests {
             );
             assert!((dihedral(span) - rises[index]).abs() < 1e-14);
         }
-        for fraction in [0.6, 0.8] {
+        for fraction in [0.625, 0.8125] {
             let boundary = half_span(&source_definition) * fraction;
             assert!((dihedral(boundary + 1e-9) - dihedral(boundary - 1e-9)).abs() < 3e-10);
         }
