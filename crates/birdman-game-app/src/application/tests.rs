@@ -1710,3 +1710,60 @@ fn manually_paused_replay_does_not_resume_on_availability_recovery() {
         .unwrap();
     assert!(!playing(&application));
 }
+
+#[test]
+fn aerodynamic_limits_follow_the_latest_published_state() {
+    // Outside a live flight there is no published state to evaluate.
+    let mut application = ApplicationSession::new(ControlMode::Manual, 3, 42);
+    assert_eq!(application.aerodynamic_limits(), None);
+    execute(&mut application, SessionCommand::OpenSetup {});
+    execute(
+        &mut application,
+        SessionCommand::SelectWeather {
+            weather: WeatherClass::Calm,
+        },
+    );
+    execute(&mut application, SessionCommand::Prepare {});
+    assert_eq!(application.aerodynamic_limits(), None);
+    launch(&mut application);
+    // The accessor re-evaluates the published state with the prepared load
+    // model, independently rebuilt here from the selected definition.
+    let selected = crate::SelectedAircraft::bundled().unwrap();
+    let definition = selected.definition();
+    let surfaces = definition.surfaces().unwrap();
+    let expected = |application: &ApplicationSession| {
+        let state = application
+            .core_session()
+            .snapshot()
+            .tail_flight_state()
+            .unwrap();
+        let prepared = application.prepared().unwrap();
+        let loads = prepared.loads(definition, &surfaces).unwrap();
+        loads
+            .evaluate_hybrid(&state.flight_state(), state.incidence())
+            .unwrap()
+            .limits()
+    };
+    assert_eq!(
+        application.aerodynamic_limits(),
+        Some(birdman_game_core::HybridLimits::empty())
+    );
+    assert_eq!(
+        application.aerodynamic_limits(),
+        Some(expected(&application))
+    );
+    for _ in 0..2 {
+        application.advance_tail_flight_tick(neutral()).unwrap();
+        assert_eq!(
+            application.aerodynamic_limits(),
+            Some(expected(&application))
+        );
+    }
+    application.advance_tail_flight_tick(neutral()).unwrap();
+    // The maximum of three ticks finalizes the flight; the live value ends.
+    assert_eq!(
+        application.core_session().snapshot().phase(),
+        SessionPhase::Result
+    );
+    assert_eq!(application.aerodynamic_limits(), None);
+}

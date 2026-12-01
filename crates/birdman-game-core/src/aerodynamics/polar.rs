@@ -3,7 +3,9 @@
 use super::{
     ElementReference, ElementalFlow, FlowAngles, GroundEffect, UniformAir, map_math_error,
 };
-use crate::aerodynamics_contract::{AeroError, AerodynamicEvaluationError};
+use crate::aerodynamics_contract::{
+    AeroError, AerodynamicEvaluationError, HybridLimit, HybridLimits,
+};
 use crate::dynamics::{AircraftModel, ExternalLoadProvider, FlightState, LoadError, Wrench};
 use crate::math::{BodyPoint, BodyVector, NedVector, atan2, hypot2};
 use crate::wind_field::WindField;
@@ -493,6 +495,11 @@ impl<'a> StaticPolar<'a> {
         }
         let alpha_rad = atan2(w, u);
         let beta_rad = atan2(v, h);
+        let mut limits = HybridLimits::empty();
+        let [alpha_minimum, alpha_maximum] = self.alpha_interval_rad();
+        if alpha_rad < alpha_minimum || alpha_rad > alpha_maximum {
+            limits.insert(HybridLimit::StaticAlpha);
+        }
         let table_coefficients =
             self.coefficients_at_height(alpha_rad, ground_effect.height_ratio())?;
         // With height levels, the slices carry the surface effect in every
@@ -563,6 +570,7 @@ impl<'a> StaticPolar<'a> {
         Ok(StaticPolarEvaluation {
             coefficients,
             wrench,
+            limits,
             flow: ElementalFlow {
                 speed_mps: speed,
                 dynamic_pressure_pascal,
@@ -602,6 +610,7 @@ pub struct StaticPolarEvaluation {
     coefficients: StaticPolarCoefficients,
     flow: ElementalFlow,
     wrench: Wrench,
+    limits: HybridLimits,
 }
 
 impl StaticPolarEvaluation {
@@ -616,6 +625,10 @@ impl StaticPolarEvaluation {
     /// Returns body force in N and body moment about datum O in N m.
     pub const fn wrench(self) -> Wrench {
         self.wrench
+    }
+    /// Returns the envelope conditions exceeded by this evaluation.
+    pub const fn limits(self) -> HybridLimits {
+        self.limits
     }
 }
 

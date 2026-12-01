@@ -271,6 +271,81 @@ impl core::fmt::Display for HybridLimit {
     }
 }
 
+/// The closed envelope conditions exceeded during one successful evaluation.
+///
+/// Load continuation keeps an out-of-envelope evaluation finite and plausible;
+/// this set records which declared limits the continuation crossed, so callers
+/// can observe that the result left the validated region. The incidence limits
+/// remain construction errors of `TailIncidence` and are never recorded here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(verus_only, vstd::prelude::verus_verify)]
+pub struct HybridLimits {
+    bits: u16,
+}
+
+impl HybridLimits {
+    /// Every recordable limit, in declaration order.
+    pub const ALL: [HybridLimit; 12] = [
+        HybridLimit::StaticAlpha,
+        HybridLimit::UndefinedReference,
+        HybridLimit::GlobalBeta,
+        HybridLimit::ElevatorIncidence,
+        HybridLimit::RudderIncidence,
+        HybridLimit::LocalAlphaDifference,
+        HybridLimit::ControlledAlphaDifference,
+        HybridLimit::LocalSpanAngle(HybridFlowKind::Actual),
+        HybridLimit::LocalSpanAngle(HybridFlowKind::Reference),
+        HybridLimit::LocalForward(HybridFlowKind::Actual),
+        HybridLimit::LocalForward(HybridFlowKind::Reference),
+        HybridLimit::LocalSpeed,
+    ];
+
+    /// Returns the empty set recorded by an in-envelope evaluation.
+    #[cfg_attr(verus_only, vstd::prelude::verus_verify(dual_spec))]
+    #[cfg_attr(verus_only, verus_spec(returns Self::empty()))]
+    pub const fn empty() -> Self {
+        Self { bits: 0 }
+    }
+
+    /// Returns whether no limit was exceeded.
+    pub const fn is_empty(self) -> bool {
+        self.bits == 0
+    }
+
+    /// Returns whether the given limit was exceeded.
+    pub const fn contains(self, limit: HybridLimit) -> bool {
+        self.bits & Self::bit(limit) != 0
+    }
+
+    /// Returns the union of two evaluations' exceeded limits.
+    pub const fn union(self, other: Self) -> Self {
+        Self {
+            bits: self.bits | other.bits,
+        }
+    }
+
+    pub(crate) const fn insert(&mut self, limit: HybridLimit) {
+        self.bits |= Self::bit(limit);
+    }
+
+    const fn bit(limit: HybridLimit) -> u16 {
+        1 << match limit {
+            HybridLimit::StaticAlpha => 0,
+            HybridLimit::UndefinedReference => 1,
+            HybridLimit::GlobalBeta => 2,
+            HybridLimit::ElevatorIncidence => 3,
+            HybridLimit::RudderIncidence => 4,
+            HybridLimit::LocalAlphaDifference => 5,
+            HybridLimit::ControlledAlphaDifference => 6,
+            HybridLimit::LocalSpanAngle(HybridFlowKind::Actual) => 7,
+            HybridLimit::LocalSpanAngle(HybridFlowKind::Reference) => 8,
+            HybridLimit::LocalForward(HybridFlowKind::Actual) => 9,
+            HybridLimit::LocalForward(HybridFlowKind::Reference) => 10,
+            HybridLimit::LocalSpeed => 11,
+        }
+    }
+}
+
 /// The four load evaluations of one classical RK4 step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_only, vstd::prelude::verus_verify)]

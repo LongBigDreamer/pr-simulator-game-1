@@ -28,7 +28,9 @@ mod update;
 mod view;
 
 #[cfg(not(verus_only))]
-pub use diagnostics::{game_ui_failure_summary, game_ui_result_reason_label};
+pub use diagnostics::{
+    game_ui_envelope_limit_subjects, game_ui_failure_summary, game_ui_result_reason_label,
+};
 #[cfg(not(verus_only))]
 pub use environment::game_ui_environment_readout;
 #[cfg(not(verus_only))]

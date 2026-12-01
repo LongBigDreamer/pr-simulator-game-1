@@ -362,6 +362,8 @@ D_i=q_i S_{projected,i}\left(C_{D0}+\phi_i\frac{C_{L,i}^2}{\pi AR_s e}\right)
 - plate圧力は局所速度$[u,v,w]$に対して$F_n=-\rho A\operatorname{hypot}(u,w)w$とし、尾翼の既存$C_{D0}$を等方抗力へ使う。incidenceは流速と法線を同じ回転で変換する。
 - plateの作用点は既存quarter-chordから作動後chord方向へ$-0.25c$移した中弦点とする。局所offsetは$[-c\cos\delta/4,0,c\sin\delta/4]$で、momentはこの点の$r\times F$でdatumへ一回転送する。中立一様流ではactual/reference両差分が0となる。
 - global betaも絶対値0.2から0.4 radでpolarから全機plateへ接続する。同じ重み$k$でreferenceを旧$V[\cos\alpha,0,\sin\alpha]$から$[u,0,w]$へ接続し、pure-spanでreference=0とする。全機plateには$d_{min}$の等方抗力を使う。
+- 超過の記録: 成功した評価は、継続へ入る際に超過した閉じた包絡条件の集合を結果の`HybridLimits`へ保持する。対象は静的表の迎角域、大域beta、局所速度比、局所迎角差、control込み迎角差、局所span角、局所前進流、reference未定義であり、検出閾値は継続gateの内側閾値と同一とする。tick reportは公開状態で再評価した集合を保持する。集合は力・モーメントの計算へ影響しない。局所迎角そのもののgate（$\pi/3$から$5\pi/12$）に対応する包絡条件は存在しない。尾翼舵角の限界は評価結果へ記録せず、`TailIncidence`の構成エラーを維持する。
+- 超過の表示: 共有appは準備済み荷重モデルで最新tickの公開状態を再評価し、tick reportと同一の超過集合を導出する。runtimeはこの集合を表示contextへ渡し、presentationは飛行中（実行・一時停止）に限り、集合が非空の間は検証域外である旨と超過した条件の要約をHUDへ警告として表示する。集合が空の間は何も表示しない。表示はScreenとVRで共有するHUD機構を使い、画面中央の視界を塞がない読出railへ置く。
 - datum速度0でも各proxyの局所風・回転流を評価する。plate式は零速度・逆流・pure-spanで定義される。密度・モデル・観測値と、運動中の動圧・荷重・momentの有限性を検査する。
 
 - `AerodynamicEvaluationError::Hybrid`は元の`AeroError`、`HybridSite`、`HybridLimit`を保持する。

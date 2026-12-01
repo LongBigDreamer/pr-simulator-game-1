@@ -1,5 +1,6 @@
 use super::*;
 mod envelope;
+mod limits;
 mod tail_tick;
 use crate::{
     BodyPoint, ElementOrientation, ElementReference, NedPoint, PolarAnalysisMethod,
@@ -12,7 +13,7 @@ use alloc::vec::Vec;
 #[test]
 fn reverse_plate_load_uses_midchord_once_and_opposes_normal_motion() {
     let fixture = Fixture::new(2);
-    let (increment, _, _) = proxy_increment(
+    let (increment, _, _, _) = proxy_increment(
         fixture.proxies[0][0],
         vector([-3.0, 0.0, 4.0]),
         ProxyReference {
@@ -36,7 +37,7 @@ fn reverse_plate_load_uses_midchord_once_and_opposes_normal_motion() {
         increment.moment_about_datum_newton_meters().components(),
         [48.0, -12.0, 0.0]
     );
-    let (rotated, _, _) = proxy_increment(
+    let (rotated, _, _, _) = proxy_increment(
         fixture.proxies[1][0],
         vector([3.0, 0.0, 0.0]),
         ProxyReference {
@@ -83,7 +84,7 @@ fn plate_pressure_uses_representable_dynamic_area_across_opposite_scales() {
         )
         .unwrap();
         let velocity = vector([0.0, 3.0 * component, component]);
-        let (wrench, _, _, _) = continuation::global_flow(
+        let (wrench, _, _, _, _) = continuation::global_flow(
             polar,
             velocity,
             velocity.norm().unwrap(),
@@ -95,7 +96,7 @@ fn plate_pressure_uses_representable_dynamic_area_across_opposite_scales() {
         // rho*A*H*w=1, evaluated independently of the overflowing/underflowing rho*A.
         near(wrench.force_body_newtons().components()[2], -1.0, 1e-13);
     }
-    let (local, _, _) = proxy_increment(
+    let (local, _, _, _) = proxy_increment(
         fixture.proxies[0][0],
         vector([0.0, 0.0, 1e-154]),
         ProxyReference {
