@@ -136,11 +136,12 @@ fn deforming_sealed_configuration_rejects_a_fixed_shape_tick() {
     launch(&mut application);
     let definition = application.aircraft.as_ref().unwrap().definition();
     let surfaces = definition.surfaces().unwrap();
+    let height_levels = definition.height_levels().unwrap();
     let loads = application
         .prepared
         .as_ref()
         .unwrap()
-        .loads(definition, &surfaces)
+        .loads(definition, &surfaces, &height_levels)
         .unwrap();
     assert!(matches!(
         application.session.advance_tail_flight_tick(
@@ -1703,4 +1704,108 @@ fn manually_paused_replay_does_not_resume_on_availability_recovery() {
         .observe_availability(ExternalPauseReason::DocumentHidden, true)
         .unwrap();
     assert!(!playing(&application));
+}
+
+#[test]
+fn flight_loads_use_height_levels_like_preparation() {
+    use birdman_game_core::{
+        BodyVector, FlightState, HybridAerodynamicLoad, HybridModel, NedPoint, NedVector,
+        TailIncidence, UnitQuaternion, WindField,
+    };
+
+    // Bundled aircraft plus one height level whose rows shift lift by +0.25.
+    let mut aircraft: serde_json::Value =
+        serde_json::from_slice(crate::SelectedAircraft::bundled().unwrap().original()).unwrap();
+    let rows = aircraft["polar"]["rows"].as_array().unwrap().clone();
+    let level_rows: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|row| {
+            let mut row = row.clone();
+            row["lift"] = serde_json::json!(row["lift"].as_f64().unwrap() + 0.25);
+            row
+        })
+        .collect();
+    aircraft["polar"]["height_levels"] =
+        serde_json::json!([{ "height_ratio": 0.1, "rows": level_rows }]);
+    let aircraft = serde_json::to_vec(&aircraft).unwrap();
+
+    let mut application = ApplicationSession::new(ControlMode::Manual, 3, 42);
+    execute(&mut application, SessionCommand::OpenSetup {});
+    execute(
+        &mut application,
+        SessionCommand::SelectWeather {
+            weather: WeatherClass::Calm,
+        },
+    );
+    application
+        .select_aircraft(crate::SelectedAircraft::decode(aircraft).unwrap())
+        .unwrap();
+    execute(&mut application, SessionCommand::Prepare {});
+
+    let definition = application.aircraft.as_ref().unwrap().definition();
+    let surfaces = definition.surfaces().unwrap();
+    let height_levels = definition.height_levels().unwrap();
+    assert_eq!(height_levels.len(), 1);
+    let loads = application
+        .prepared
+        .as_ref()
+        .unwrap()
+        .loads(definition, &surfaces, &height_levels)
+        .unwrap();
+
+    // One metre above the surface at trim-like speed, identity attitude.
+    let state = FlightState::try_new(
+        NedPoint::try_new(0.0, 0.0, -1.0).unwrap(),
+        NedVector::try_new(9.7, 0.0, 0.0).unwrap(),
+        UnitQuaternion::IDENTITY,
+        BodyVector::zero(),
+        0.0,
+        0.0,
+    )
+    .unwrap();
+    let density = definition.document().trim.air_density_kg_m3;
+    let flight_static = loads
+        .evaluate_hybrid(&state, TailIncidence::neutral())
+        .unwrap()
+        .static_wrench()
+        .force_body_newtons()
+        .components();
+
+    // The preparation path builds its load from the level-carrying polar;
+    // the flight load must agree with it exactly.
+    let prepared_load = HybridAerodynamicLoad::try_new(
+        HybridModel::try_new(
+            definition.polar_with_levels(&height_levels).unwrap(),
+            &surfaces,
+        )
+        .unwrap(),
+        density,
+        WindField::uniform(NedVector::zero()),
+    )
+    .unwrap();
+    let prepared_static = prepared_load
+        .evaluate_hybrid(&state, TailIncidence::neutral())
+        .unwrap()
+        .static_wrench()
+        .force_body_newtons()
+        .components();
+    assert_eq!(flight_static, prepared_static);
+
+    // Against the plain table, the level's lift offset shows up in full at
+    // this height (below the level, so the blend clamps to it).
+    let base_load = HybridAerodynamicLoad::try_new(
+        HybridModel::try_new(definition.polar().unwrap(), &surfaces).unwrap(),
+        density,
+        WindField::uniform(NedVector::zero()),
+    )
+    .unwrap();
+    let base_static = base_load
+        .evaluate_hybrid(&state, TailIncidence::neutral())
+        .unwrap()
+        .static_wrench()
+        .force_body_newtons()
+        .components();
+    let dynamic_area =
+        0.5 * density * 9.7 * 9.7 * definition.polar().unwrap().reference().area_square_meters();
+    assert!(((base_static[2] - flight_static[2]) - dynamic_area * 0.25).abs() < 1.0);
 }

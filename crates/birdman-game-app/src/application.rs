@@ -744,7 +744,10 @@ impl ApplicationSession {
             .prepared
             .as_mut()
             .ok_or(GameSessionError::InvalidTransition)?;
-        let loads = prepared.loads(definition, &surfaces)?;
+        let height_levels = definition
+            .height_levels()
+            .map_err(|_| GameSessionError::InvalidTransition)?;
+        let loads = prepared.loads(definition, &surfaces, &height_levels)?;
         let result = prepared.advance(&mut self.session, definition, input, &loads);
         self.synchronize_flight_driver(previous);
         result
@@ -944,8 +947,11 @@ fn build_demo_record(
     let surfaces = aircraft.definition().surfaces().map_err(|cause| {
         ApplicationError::Preparation(crate::HybridSessionPreparationError::Aircraft(cause))
     })?;
+    let height_levels = aircraft.definition().height_levels().map_err(|cause| {
+        ApplicationError::Preparation(crate::HybridSessionPreparationError::Aircraft(cause))
+    })?;
     let loads = prepared
-        .loads(aircraft.definition(), &surfaces)
+        .loads(aircraft.definition(), &surfaces, &height_levels)
         .map_err(ApplicationError::Session)?;
     for tick in 0..crate::DEFAULT_MAXIMUM_FLIGHT_TICKS {
         let input = demo_flight_input(tick as f64 / f64::from(birdman_game_core::PHYSICS_HZ))?;

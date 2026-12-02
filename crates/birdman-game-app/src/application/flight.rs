@@ -177,13 +177,23 @@ impl ApplicationSession {
         } else {
             None
         };
+        let height_levels = if surfaces.is_some() {
+            Some(
+                definition
+                    .height_levels()
+                    .map_err(|_| FlightFrameError::Session(GameSessionError::InvalidTransition))?,
+            )
+        } else {
+            None
+        };
         let loads = surfaces
             .as_ref()
-            .map(|surfaces| {
+            .zip(height_levels.as_ref())
+            .map(|(surfaces, height_levels)| {
                 self.prepared
                     .as_ref()
                     .ok_or(GameSessionError::InvalidTransition)?
-                    .loads(definition, surfaces)
+                    .loads(definition, surfaces, height_levels)
             })
             .transpose()
             .map_err(FlightFrameError::Session)?;

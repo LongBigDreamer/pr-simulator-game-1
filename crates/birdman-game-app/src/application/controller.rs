@@ -116,8 +116,11 @@ impl ApplicationSession {
             let surfaces = definition
                 .surfaces()
                 .map_err(|cause| ApplicationError::ControllerExecution(cause.to_string()))?;
+            let height_levels = definition
+                .height_levels()
+                .map_err(|cause| ApplicationError::ControllerExecution(cause.to_string()))?;
             let loads = prepared
-                .loads(definition, &surfaces)
+                .loads(definition, &surfaces, &height_levels)
                 .map_err(ApplicationError::Session)?;
             let sensors =
                 birdman_game_core::observe_tail_controller(&prepared.aircraft, state, &loads)
