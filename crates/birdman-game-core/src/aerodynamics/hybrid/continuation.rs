@@ -59,15 +59,29 @@ pub(super) fn global_flow(
     in_plane: f64,
     density: f64,
     ground_effect: GroundEffect,
-) -> Result<(Wrench, BodyVector, f64, f64), HybridError> {
+) -> Result<(Wrench, BodyVector, f64, f64, HybridLimits), HybridError> {
     let evaluate = || {
         if speed == 0.0 {
-            return Ok((Wrench::zero(), BodyVector::zero(), 0.0, 0.0));
+            return Ok((
+                Wrench::zero(),
+                BodyVector::zero(),
+                0.0,
+                0.0,
+                HybridLimits::empty(),
+            ));
         }
         let [u, v, w] = velocity.components();
+        let mut limits = HybridLimits::empty();
         let k = if in_plane == 0.0 {
+            // Purely lateral flow: beta is a right angle and the in-plane
+            // reference direction does not exist.
+            limits.insert(HybridLimit::GlobalBeta);
+            limits.insert(HybridLimit::UndefinedReference);
             0.0
         } else {
+            if atan2(v, in_plane).abs() > 0.2 {
+                limits.insert(HybridLimit::GlobalBeta);
+            }
             gate(atan2(v, in_plane).abs(), 0.2, 0.4)
         };
         // k=1 preserves the original arithmetic; k=0 never divides by H.
@@ -97,7 +111,13 @@ pub(super) fn global_flow(
             if !induced.is_finite() {
                 return Err(AeroError::NonFinite);
             }
-            return Ok((evaluation.wrench(), reference, reference_speed, induced));
+            return Ok((
+                evaluation.wrench(),
+                reference,
+                reference_speed,
+                induced,
+                evaluation.limits(),
+            ));
         }
         let floor = polar
             .rows()
@@ -131,9 +151,10 @@ pub(super) fn global_flow(
             if !induced.is_finite() {
                 return Err(AeroError::NonFinite);
             }
+            limits = limits.union(evaluation.limits());
             (blend_wrench(evaluation.wrench(), plate, k)?, induced)
         };
-        Ok((total, reference, reference_speed, induced))
+        Ok((total, reference, reference_speed, induced, limits))
     };
     evaluate().map_err(|cause| HybridError::new(HybridSite::Datum, cause))
 }
@@ -143,45 +164,73 @@ fn regular_gate(
     actual: BodyVector,
     reference: ProxyReference,
     delta: f64,
-) -> Result<f64, AeroError> {
+    record_controlled: bool,
+) -> Result<(f64, HybridLimits), AeroError> {
     let actual_speed = actual.norm().map_err(map_math_error)?;
+    let mut limits = HybridLimits::empty();
     if actual_speed == 0.0 || reference.speed == 0.0 {
-        return Ok(0.0);
+        if reference.speed == 0.0 && actual_speed > 0.0 {
+            limits.insert(HybridLimit::UndefinedReference);
+        } else if actual_speed == 0.0 && reference.speed > 0.0 {
+            limits.insert(HybridLimit::LocalSpeed);
+        }
+        return Ok((0.0, limits));
     }
     let a = proxy.orientation().body_to_local_vector(actual)?;
     let r = proxy
         .orientation()
         .body_to_local_vector(reference.velocity)?;
     let mut weight = 1.0;
-    for flow in [a, r] {
+    let mut forward_valid = true;
+    for (flow, kind) in [(a, HybridFlowKind::Actual), (r, HybridFlowKind::Reference)] {
         let h = hypot2(flow[0], flow[2]);
         if flow[0] <= 0.0 || h == 0.0 {
-            return Ok(0.0);
+            limits.insert(HybridLimit::LocalForward(kind));
+            forward_valid = false;
+            continue;
         }
         weight *= gate(atan2(flow[2], flow[0]).abs(), FRAC_PI_3, 5.0 * PI / 12.0);
-        weight *= gate(atan2(flow[1], h).abs(), 0.2, 0.4);
+        let span_angle = atan2(flow[1], h).abs();
+        if span_angle > 0.2 {
+            limits.insert(HybridLimit::LocalSpanAngle(kind));
+        }
+        weight *= gate(span_angle, 0.2, 0.4);
     }
-    if weight == 0.0 {
-        return Ok(0.0);
+    if !forward_valid {
+        return Ok((0.0, limits));
     }
     let difference = wrap(atan2(a[2], a[0]) - atan2(r[2], r[0]));
-    weight *= gate(difference.abs(), 0.2, 0.4) * gate(wrap(difference + delta).abs(), 0.2, 0.4);
+    if difference.abs() > 0.2 {
+        limits.insert(HybridLimit::LocalAlphaDifference);
+    }
+    let controlled_difference = wrap(difference + delta);
+    if record_controlled && controlled_difference.abs() > 0.2 {
+        limits.insert(HybridLimit::ControlledAlphaDifference);
+    }
+    weight *= gate(difference.abs(), 0.2, 0.4) * gate(controlled_difference.abs(), 0.2, 0.4);
     // Piecewise ratios avoid overflow outside the old relative-speed domain.
     let ratio = if actual_speed > reference.speed {
         let inverse = reference.speed / actual_speed;
+        if inverse < 1.0 / 1.2 {
+            limits.insert(HybridLimit::LocalSpeed);
+        }
         if inverse <= 1.0 / 1.4 {
-            return Ok(0.0);
+            return Ok((0.0, limits));
         }
         1.0 / inverse
     } else {
-        actual_speed / reference.speed
+        let ratio = actual_speed / reference.speed;
+        if ratio < 0.8 {
+            limits.insert(HybridLimit::LocalSpeed);
+        }
+        ratio
     };
     weight *= if ratio < 0.8 {
         gate(0.8 - ratio, 0.0, 0.2)
     } else {
         gate(ratio - 1.2, 0.0, 0.2)
     };
-    Ok(weight)
+    Ok((weight, limits))
 }
 
 fn plate_wrench(
@@ -232,9 +281,9 @@ pub(super) fn proxy_increment(
     delta: f64,
     tail: Option<(TailAerodynamics, f64)>,
     ground_effect: GroundEffect,
-) -> Result<(Wrench, Option<Wrench>, f64), HybridError> {
+) -> Result<(Wrench, Option<Wrench>, f64, HybridLimits), HybridError> {
     let site = HybridSite::Surface(proxy.role());
-    let weight = regular_gate(proxy, actual, reference, delta)
+    let (weight, limits) = regular_gate(proxy, actual, reference, delta, tail.is_some())
         .map_err(|cause| HybridError::new(site, cause))?;
     if weight == 1.0 {
         return linear_proxy_increment(
@@ -246,7 +295,8 @@ pub(super) fn proxy_increment(
             delta,
             tail,
             ground_effect,
-        );
+        )
+        .map(|(wrench, tail_wrench, induced)| (wrench, tail_wrench, induced, limits));
     }
     let evaluate = || {
         let a = plate_wrench(proxy, actual, density, delta, tail)?;
@@ -261,7 +311,7 @@ pub(super) fn proxy_increment(
         )
         .map_err(|_| AeroError::NonFinite)?;
         if weight == 0.0 {
-            return Ok((increment, tail.map(|_| a), 0.0));
+            return Ok((increment, tail.map(|_| a), 0.0, limits));
         }
         let (linear, actual_linear, induced_increment) = linear_proxy_increment(
             proxy,
@@ -281,6 +331,7 @@ pub(super) fn proxy_increment(
                 None => None,
             },
             weight * induced_increment,
+            limits,
         ))
     };
     evaluate().map_err(|cause| HybridError::new(site, cause))

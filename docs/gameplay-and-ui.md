@@ -165,7 +165,7 @@ u_{surface}=(1-a)u_{pilot,surface}+a u_{FBW,surface},\qquad 0\le a\le1
 
 ## 終端・Result・保存
 
-- 終了理由はWaterContact、OutOfValidEnvelope、ManualAbort、FatalSimulationError、TimeLimitを区別する。
+- 終了理由はWaterContact、OutOfValidEnvelope、ManualAbort、FatalSimulationError、TimeLimitを区別する。TimeLimitはschema 12以前の記録にのみ現れ、新規飛行では生じない。
 - 同一tickの終端は一度だけ確定する。
 - 有効な着水stepは接触時刻を確定して以後を進めず、計算失敗では未確定stateを採用しない。
 - 手動中断は次step前に確定する。

@@ -19,7 +19,7 @@ use crate::{
     tail_geometry::TailGeometry,
     wing_geometry::WingGeometry,
 };
-use birdman_game_app::{DEFAULT_MAXIMUM_FLIGHT_TICKS, HybridSessionPreparation};
+use birdman_game_app::HybridSessionPreparation;
 
 fn neutral_input() -> TailFlightTickInput {
     TailFlightTickInput::new(
@@ -378,7 +378,6 @@ fn adopted_shape_contact_matches_independent_rotated_support_and_record_query() 
         &birdman_game_app::SelectedAircraft::bundled().unwrap(),
         &birdman_game_app::SelectedController::bundled().unwrap(),
         ControlMode::Manual,
-        DEFAULT_MAXIMUM_FLIGHT_TICKS,
         birdman_game_app::DEFAULT_SESSION_SEED,
     )
     .unwrap();
@@ -424,12 +423,9 @@ fn adopted_shape_contact_matches_independent_rotated_support_and_record_query() 
         definition.document().model_version,
     )
     .unwrap();
-    let header = FlightRecordHeader::try_new(
-        birdman_game_app::identity_for_selection(selection),
-        10,
-        None,
-    )
-    .unwrap();
+    let header =
+        FlightRecordHeader::try_new(birdman_game_app::identity_for_selection(selection), None)
+            .unwrap();
     let record_contact = |previous: TailFlightTickState, report: TailFlightTickReport| {
         let TailFlightTickOutcome::WaterContact(contact) = report.outcome() else {
             panic!("expected contact to record");
@@ -696,8 +692,7 @@ fn adopted_shape_contact_matches_independent_rotated_support_and_record_query() 
 
 #[test]
 fn registered_flight_finishes_at_the_airframe_and_keeps_record_score_and_revision_consistent() {
-    let mut application =
-        ApplicationSession::new(ControlMode::Manual, DEFAULT_MAXIMUM_FLIGHT_TICKS, 42);
+    let mut application = ApplicationSession::new(ControlMode::Manual, 42);
     for command in [
         SessionCommand::OpenSetup {},
         SessionCommand::SelectWeather {

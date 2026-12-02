@@ -61,6 +61,7 @@
       -0.09,
       0.09
     ],
+    "pilot_position_onset_fraction": 0.5,
     "preview_seconds": 1.0,
     "pitch_gain_seconds": 1.6
   }

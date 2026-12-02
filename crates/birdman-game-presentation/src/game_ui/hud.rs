@@ -226,6 +226,22 @@ pub(super) fn game_ui_hud(
             },
         ));
     }
+    if matches!(
+        phase,
+        SessionPhase::FlightRunning | SessionPhase::FlightPaused { .. }
+    ) && let Some(limits) = context.aerodynamic_limits
+        && !limits.is_empty()
+    {
+        let subjects = super::game_ui_envelope_limit_subjects(limits);
+        primary.push(hud_node(
+            "hud-envelope-limit",
+            "飛行モデル",
+            GameUiHudNodeContent::Text {
+                value: format!("検証域外（{}）", subjects.join("・")),
+                tone: GameUiHudTone::Warning,
+            },
+        ));
+    }
     if failure.is_some() {
         primary.push(text_node(
             "hud-last-valid-state",

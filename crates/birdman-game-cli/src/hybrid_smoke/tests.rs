@@ -15,11 +15,11 @@ fn three_authorities_preserve_two_axis_intent_and_independent_pilot_target() {
         assert_eq!(first, verify_mode(mode).unwrap());
         assert_eq!(
             first.finalization.reason,
-            FlightRecordEndReasonDocument::TimeLimit
+            FlightRecordEndReasonDocument::ManualAbort
         );
-        assert_eq!(first.finalization.terminal_tick, TICK_LIMIT);
+        assert_eq!(first.finalization.terminal_tick, SEQUENCE_TICKS);
         assert_eq!(first.finalization.failure, None);
-        assert_eq!(first.header.maximum_flight_ticks, TICK_LIMIT);
+        assert_eq!(first.header.maximum_flight_ticks, None);
         assert_eq!(
             first.schema_version,
             birdman_game_format::TAIL_FLIGHT_RECORD_SCHEMA_VERSION
@@ -41,7 +41,7 @@ fn three_authorities_preserve_two_axis_intent_and_independent_pilot_target() {
                 .and_then(|execution| execution.builtin_mode()),
             Some(mode)
         );
-        assert_eq!(first.samples.len(), TICK_LIMIT as usize + 1);
+        assert_eq!(first.samples.len(), SEQUENCE_TICKS as usize + 1);
         for sample in first.samples.iter().skip(1) {
             let TailFlightRecordControlsDocument::TailIncidence {
                 physical_incidence,
@@ -67,7 +67,7 @@ fn three_authorities_preserve_two_axis_intent_and_independent_pilot_target() {
         documents[1].samples[1].controls,
         documents[2].samples[1].controls
     );
-    for sample_index in 0..=TICK_LIMIT as usize {
+    for sample_index in 0..=SEQUENCE_TICKS as usize {
         assert_eq!(
             documents[0].samples[sample_index].state.pilot_position_m,
             documents[1].samples[sample_index].state.pilot_position_m
@@ -86,14 +86,13 @@ fn named_terminal_and_saved_query_share_exact_controls_and_terminal_metadata() {
         serde_json::from_str(&named_terminal_json("manual", &document).unwrap()).unwrap();
     assert_eq!(named["kind"], "native_hybrid_smoke");
     assert_eq!(named["record_schema_version"], document.schema_version);
-    assert_eq!(named["sample_count"], TICK_LIMIT + 1);
+    assert_eq!(named["sample_count"], SEQUENCE_TICKS + 1);
     assert_eq!(named["controls"]["layout"], "tail_incidence");
     assert!(named["controls"].get("roll_rad").is_none());
     let expected_identity = HybridSessionPreparation::try_new_for_weather(
         &birdman_game_app::SelectedAircraft::bundled().unwrap(),
         &birdman_game_app::SelectedController::bundled().unwrap(),
         ControlMode::Manual,
-        TICK_LIMIT,
         0,
         WeatherClass::Calm,
     )
@@ -121,11 +120,11 @@ fn named_terminal_and_saved_query_share_exact_controls_and_terminal_metadata() {
     assert_eq!(incidence.rudder_rad(), physical_incidence.vertical_tail_rad);
     assert_eq!(
         record.finalization().unwrap().reason,
-        SessionEndReason::TimeLimit
+        SessionEndReason::ManualAbort
     );
     assert_eq!(
         record.duration_seconds().unwrap(),
-        TICK_LIMIT as f64 / f64::from(PHYSICS_HZ)
+        SEQUENCE_TICKS as f64 / f64::from(PHYSICS_HZ)
     );
     assert_eq!(
         named["state"],

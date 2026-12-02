@@ -144,6 +144,7 @@ pub(super) fn encode(
     let version_ten = document.schema_version >= 10;
     let version_eleven = document.schema_version >= 11;
     let version_twelve = document.schema_version >= 12;
+    let version_thirteen = document.schema_version >= 13;
     let mut columns = COLUMNS.to_vec();
     if version_seven {
         columns.extend(["row_kind", "wing_bending_factor"]);
@@ -192,7 +193,9 @@ pub(super) fn encode(
     }
     let header = &document.header;
     let mut metadata = vec![
-        if version_twelve {
+        if version_thirteen {
+            "10"
+        } else if version_twelve {
             "9"
         } else if version_eleven {
             "8"
@@ -220,7 +223,10 @@ pub(super) fn encode(
             .map(|value| value.to_string())
             .unwrap_or_default(),
         header.seed.to_string(),
-        header.maximum_flight_ticks.to_string(),
+        header
+            .maximum_flight_ticks
+            .map(|value| value.to_string())
+            .unwrap_or_default(),
         header.physics_hz.to_string(),
         header.score_definition_version.to_string(),
         header.physics_model_version.to_string(),

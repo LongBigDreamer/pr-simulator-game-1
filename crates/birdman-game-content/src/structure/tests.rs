@@ -67,7 +67,7 @@ fn all_structural_parts_share_contact_vertices_and_complete_local_topology() {
     else {
         panic!("tail support must be a tube")
     };
-    assert_eq!(endpoints[0], [-3.6, 0.0, 0.25]);
+    assert_eq!(endpoints[0], [-3.5, 0.0, 0.075]);
     let [first, last] = definition.document().structure.main_beam_endpoints_frd_m;
     let direction = subtract(last, first);
     let t =

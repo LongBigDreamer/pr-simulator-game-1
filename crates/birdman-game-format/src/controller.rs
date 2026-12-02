@@ -116,6 +116,9 @@ pub enum YawControllerDocument {
 pub struct ControllerAlphaGuardDocument {
     /// Open operating interval inside the canonical angle-of-attack domain.
     pub alpha_interval_rad: [f64; 2],
+    /// Fraction of the trim-to-endpoint alpha headroom where pilot-position
+    /// attenuation begins, in [0,1).
+    pub pilot_position_onset_fraction: f64,
     /// Positive look-ahead duration.
     pub preview_seconds: f64,
     /// Positive recovery gain.
@@ -521,6 +524,17 @@ impl ControllerDocument {
                 );
             }
         }
+        if !guard.pilot_position_onset_fraction.is_finite()
+            || !(0.0..1.0).contains(&guard.pilot_position_onset_fraction)
+        {
+            issue(
+                &mut issues,
+                C::Guard,
+                "/angle_of_attack_guard/pilot_position_onset_fraction",
+                guard.pilot_position_onset_fraction,
+                "finite fraction in [0,1)",
+            );
+        }
         issues
     }
 
@@ -689,6 +703,7 @@ impl ControllerDocument {
             let guard = TailAngleOfAttackGuard::try_new(
                 guard.alpha_interval_rad,
                 trim_alpha_rad,
+                guard.pilot_position_onset_fraction,
                 guard.preview_seconds,
                 guard.pitch_gain_seconds,
             )
@@ -776,6 +791,55 @@ mod tests {
             ControllerDocument::decode_json(&oversized),
             Err(ControllerFormatError::InputTooLarge)
         );
+    }
+
+    #[test]
+    fn guard_onset_fraction_round_trips_and_reaches_the_core_profile() {
+        let document = bundled();
+        assert_eq!(
+            document.angle_of_attack_guard.pilot_position_onset_fraction,
+            0.5
+        );
+        let bytes = serde_json::to_vec(&document).unwrap();
+        assert_eq!(ControllerDocument::decode_json(&bytes).unwrap(), document);
+        let profile = document
+            .core_profile(ControllerReference::try_new(0.0, 9.7).unwrap(), 0.0)
+            .unwrap();
+        let guard = profile.angle_of_attack_guard().unwrap();
+        assert_eq!(guard.pilot_position_onset_fraction(), 0.5);
+        assert_eq!(guard.trim_alpha_rad(), 0.0);
+
+        let mut document = bundled();
+        document.angle_of_attack_guard.pilot_position_onset_fraction = 0.25;
+        let profile = document
+            .core_profile(ControllerReference::try_new(0.0, 9.7).unwrap(), 0.0)
+            .unwrap();
+        assert_eq!(
+            profile
+                .angle_of_attack_guard()
+                .unwrap()
+                .pilot_position_onset_fraction(),
+            0.25
+        );
+    }
+
+    #[test]
+    fn guard_onset_fraction_outside_the_unit_interval_is_rejected() {
+        for fraction in [1.0, -0.25, f64::NAN] {
+            let mut document = bundled();
+            document.angle_of_attack_guard.pilot_position_onset_fraction = fraction;
+            let issues = document.validation_issues();
+            assert_eq!(issues.len(), 1);
+            assert_eq!(issues[0].code, ControllerValidationCode::Guard);
+            assert_eq!(
+                issues[0].path,
+                "/angle_of_attack_guard/pilot_position_onset_fraction"
+            );
+            assert!(matches!(
+                document.core_profile(ControllerReference::try_new(0.0, 9.7).unwrap(), 0.0),
+                Err(ControllerFormatError::Validation(_))
+            ));
+        }
     }
 
     #[test]

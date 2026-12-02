@@ -343,7 +343,7 @@ fn alpha_guard_applies_effective_pilot_targets_without_clamping_state_or_losing_
     );
     let before = previous;
     let profile = crate::tail_control::test_profile(0.2, 0.2).with_angle_of_attack_guard(
-        TailAngleOfAttackGuard::try_new([-0.09, 0.09], 0.04, 1.0, 1.6).unwrap(),
+        TailAngleOfAttackGuard::try_new([-0.09, 0.09], 0.04, 0.5, 1.0, 1.6).unwrap(),
     );
     let points = [BodyPoint::origin()];
     let geometry = WaterContactGeometry::try_new(&points).unwrap();
@@ -441,7 +441,7 @@ fn undefined_or_unavailable_datum_alpha_keeps_original_physics_and_first_stage_f
     let guarded_config = TailFlightTickConfig::new(
         original_config.mode,
         original_config.profile.unwrap().with_angle_of_attack_guard(
-            TailAngleOfAttackGuard::try_new([-0.09, 0.09], 0.04, 1.0, 1.6).unwrap(),
+            TailAngleOfAttackGuard::try_new([-0.09, 0.09], 0.04, 0.5, 1.0, 1.6).unwrap(),
         ),
         original_config.pilot_mapping,
         original_config.gravity,
@@ -609,6 +609,7 @@ fn shortened_contact_search_retains_contact_errors_and_elapsed_time() {
                 PublishedLoad {
                     tail_wrenches: [None; 2],
                     drag_breakdown: DragBreakdown::zero(),
+                    limits: HybridLimits::empty(),
                 },
             ))
         },
@@ -636,6 +637,7 @@ fn shortened_contact_search_retains_contact_errors_and_elapsed_time() {
                         PublishedLoad {
                             tail_wrenches: [None; 2],
                             drag_breakdown: DragBreakdown::zero(),
+                            limits: HybridLimits::empty(),
                         },
                     ))
                 },
@@ -659,6 +661,7 @@ fn shortened_contact_search_retains_contact_errors_and_elapsed_time() {
                     PublishedLoad {
                         tail_wrenches: [None; 2],
                         drag_breakdown: DragBreakdown::zero(),
+                        limits: HybridLimits::empty(),
                     },
                 ))
             },
@@ -968,7 +971,7 @@ fn held_pilot_demand_is_monotonic_and_survives_guard_projection() {
         -50.0,
     );
     let profile = crate::tail_control::test_profile(0.2, 0.2).with_angle_of_attack_guard(
-        TailAngleOfAttackGuard::try_new([-0.09, 0.09], 0.04, 1.0, 1.6).unwrap(),
+        TailAngleOfAttackGuard::try_new([-0.09, 0.09], 0.04, 0.5, 1.0, 1.6).unwrap(),
     );
     let mapping = TailPilotPositionMapping::try_new(&aircraft, 0.0).unwrap();
     let config = TailFlightTickConfig::new(

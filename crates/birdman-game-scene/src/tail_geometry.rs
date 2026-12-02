@@ -160,8 +160,8 @@ mod tests {
         let source_definition = birdman_game_content::playable_aircraft().unwrap();
         let [horizontal, vertical] = TailGeometry::from_definition(&source_definition).unwrap();
         for (tail, origin, span_axis, span, chord) in [
-            (horizontal, [0.0, -0.1, 3.6], 0, 3.4, 2.5 / 3.4),
-            (vertical, [0.0, 0.1, 3.6], 1, 0.7, 0.5 / 0.7),
+            (horizontal, [0.0, -0.1, 2.9], 0, 3.36, 1.812597964 / 3.36),
+            (vertical, [0.0, 0.6, 3.5], 1, 1.35, 0.672168767 / 1.35),
         ] {
             for (actual, expected) in tail.origin.into_iter().zip(origin) {
                 assert!((actual - expected).abs() < 1.0e-12);

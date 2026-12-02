@@ -3,7 +3,9 @@ use crate::PHYSICS_DT_SECONDS;
 use vstd::prelude::*;
 
 use crate::aerodynamics::{DragBreakdown, HybridAerodynamicLoad, TailIncidence};
-use crate::aerodynamics_contract::{AeroError, AerodynamicEvaluationError, AerodynamicStage};
+use crate::aerodynamics_contract::{
+    AeroError, AerodynamicEvaluationError, AerodynamicStage, HybridLimits,
+};
 use crate::contact::{
     ContactError, FlightStateContactSample, TailContactShapeProvider, WaterContactGeometry,
     WingBendingFactor, detect_flight_state_water_contact,
@@ -507,6 +509,7 @@ pub struct TailFlightTickReport {
     result: TailReportedOutcome,
     tail_wrenches: [Option<Wrench>; 2],
     drag_breakdown: Option<DragBreakdown>,
+    limits: HybridLimits,
 }
 
 impl TailFlightTickReport {
@@ -524,6 +527,14 @@ impl TailFlightTickReport {
     #[cfg_attr(verus_only, verus_spec(returns self.drag_breakdown()))]
     pub const fn drag_breakdown(self) -> Option<DragBreakdown> {
         self.drag_breakdown
+    }
+
+    /// Returns the envelope conditions exceeded at the published state.
+    /// Reports without an elapsed interval retain the empty set.
+    #[cfg_attr(verus_only, verus_verify(dual_spec))]
+    #[cfg_attr(verus_only, verus_spec(returns self.aerodynamic_limits()))]
+    pub const fn aerodynamic_limits(self) -> HybridLimits {
+        self.limits
     }
     #[cfg(verus_only)]
     verus! {
@@ -606,6 +617,7 @@ impl ExternalLoadProvider for HeldTailLoad<'_, '_> {
 struct PublishedLoad {
     tail_wrenches: [Option<Wrench>; 2],
     drag_breakdown: DragBreakdown,
+    limits: HybridLimits,
 }
 
 struct TailTrialOutcome {
@@ -816,6 +828,7 @@ fn validate_published_load(
     Ok(PublishedLoad {
         tail_wrenches: evaluation.tail_wrenches(),
         drag_breakdown: evaluation.drag_breakdown(),
+        limits: evaluation.limits(),
     })
 }
 
@@ -1126,6 +1139,7 @@ pub fn advance_tail_flight_tick_with_contact_report(
     );
     report.tail_wrenches = evaluation.published.tail_wrenches;
     report.drag_breakdown = Some(evaluation.published.drag_breakdown);
+    report.limits = evaluation.published.limits;
     Ok(report)
 }
 
@@ -1194,6 +1208,7 @@ pub(crate) fn evaluated_tick_report(
         result,
         tail_wrenches: [None; 2],
         drag_breakdown: None,
+        limits: HybridLimits::empty(),
     }
 }
 
@@ -1221,6 +1236,7 @@ fn contact_at_start_report(
     TailFlightTickReport {
         tail_wrenches: [None; 2],
         drag_breakdown: None,
+        limits: HybridLimits::empty(),
         result: TailReportedOutcome::ContactAtStart(TailWaterContactSample {
             controller_state: previous.controller_state,
             interval_start_tick: previous.tick_index,

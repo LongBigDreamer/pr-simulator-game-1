@@ -146,14 +146,14 @@ mod tests {
     use crate::application::{BackendReadiness, SessionCommand};
     use birdman_game_core::{
         SessionPhase, TailFlightTickInput, TailPilotIntent, TailPilotPositionCommand,
-        TailRateTarget,
+        TailPilotPositionIntent, TailRateTarget,
     };
     use birdman_game_format::{
         FlightRecordEndReasonDocument, TailPersonalBestSelection, WeatherClass,
     };
 
     fn contact_application() -> ApplicationSession {
-        let mut application = ApplicationSession::new(ControlMode::Manual, 3_000, 42);
+        let mut application = ApplicationSession::new(ControlMode::Manual, 42);
         for command in [
             SessionCommand::OpenSetup {},
             SessionCommand::SelectWeather {
@@ -173,12 +173,15 @@ mod tests {
                 true,
             )
             .unwrap();
+        // The registered aircraft's neutral glide from the platform outlasts
+        // the session flight-tick limit, so the fixture holds the pilot at the
+        // forward endpoint to bring the flight to a water contact inside it.
         while application.core_session().snapshot().phase() == SessionPhase::FlightRunning {
             application
                 .advance_tail_flight_tick(TailFlightTickInput::new(
                     TailPilotIntent::try_new(0.0, 0.0).unwrap(),
                     TailRateTarget::try_new(0.0, 0.0).unwrap(),
-                    TailPilotPositionCommand::Hold,
+                    TailPilotPositionCommand::Set(TailPilotPositionIntent::try_new(1.0).unwrap()),
                 ))
                 .unwrap();
         }

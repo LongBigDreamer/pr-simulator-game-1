@@ -8,7 +8,8 @@ pub use geometry::{
 
 use super::{GroundEffect, StaticPolar, UniformAir, map_math_error};
 use crate::aerodynamics_contract::{
-    AeroError, AerodynamicEvaluationError, HybridError, HybridLimit, HybridSite, HybridSurfaceRole,
+    AeroError, AerodynamicEvaluationError, HybridError, HybridFlowKind, HybridLimit, HybridLimits,
+    HybridSite, HybridSurfaceRole,
 };
 use crate::dynamics::{AircraftModel, ExternalLoadProvider, FlightState, LoadError, Wrench};
 use crate::math::{BodyPoint, BodyVector, NedPoint, NedVector, atan2, hypot2};
@@ -192,6 +193,7 @@ pub struct HybridEvaluation {
     total: Wrench,
     tail_wrenches: [Option<Wrench>; 2],
     drag: DragBreakdown,
+    limits: HybridLimits,
 }
 
 impl HybridEvaluation {
@@ -214,6 +216,11 @@ impl HybridEvaluation {
     /// Returns the decomposition of the total drag at the evaluated flow.
     pub const fn drag_breakdown(self) -> DragBreakdown {
         self.drag
+    }
+    /// Returns the envelope conditions this evaluation exceeded while the
+    /// continuation kept its loads finite.
+    pub const fn limits(self) -> HybridLimits {
+        self.limits
     }
 }
 
@@ -302,7 +309,7 @@ impl<'a> HybridAerodynamicLoad<'a> {
             .polar
             .ground_effect_at(state, reference_point)
             .map_err(|cause| HybridError::new(HybridSite::Datum, cause))?;
-        let (static_wrench, reference_velocity, reference_speed, static_induced_drag) =
+        let (static_wrench, reference_velocity, reference_speed, static_induced_drag, mut limits) =
             global_flow(
                 self.model.polar,
                 datum_velocity,
@@ -335,7 +342,7 @@ impl<'a> HybridAerodynamicLoad<'a> {
                     geometry.projected_span_m(),
                 )
                 .map_err(|cause| HybridError::new(site, cause))?;
-                let (increment, tail_actual, induced_increment) = proxy_increment(
+                let (increment, tail_actual, induced_increment, proxy_limits) = proxy_increment(
                     *proxy,
                     actual,
                     ProxyReference {
@@ -352,6 +359,7 @@ impl<'a> HybridAerodynamicLoad<'a> {
                     surface_effect,
                 )
                 .map_err(|error| error.at_site(site))?;
+                limits = limits.union(proxy_limits);
                 if let Some(tail) = tail_actual {
                     actual_tail_force = actual_tail_force
                         .plus(tail.force_body_newtons())
@@ -408,6 +416,7 @@ impl<'a> HybridAerodynamicLoad<'a> {
             total,
             tail_wrenches,
             drag,
+            limits,
         })
     }
 

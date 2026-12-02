@@ -44,7 +44,7 @@ pub use aerodynamics::{
 };
 pub use aerodynamics_contract::{
     AeroError, AerodynamicEvaluationError, AerodynamicStage, HybridError, HybridFlowKind,
-    HybridLimit, HybridSite, HybridSurfaceRole,
+    HybridLimit, HybridLimits, HybridSite, HybridSurfaceRole,
 };
 pub use contact::{
     ContactError, TailContactShapeProvider, WaterContactGeometry, WingBendingFactor,
@@ -55,7 +55,6 @@ pub use flight_record::{
     FlightRecordControlError, FlightRecordControls, FlightRecordDisposition, FlightRecordError,
     FlightRecordFinalization, FlightRecordHeader, FlightRecordPlaybackSample,
     FlightRecordQueryError, FlightRecordSample, FlightRecordSummary, FlightRecordTailInput,
-    MAX_FLIGHT_RECORD_SAMPLES, MAX_FLIGHT_RECORD_TICKS,
 };
 pub use game_session::{
     BriefingFailure, CountdownProgress, GameSession, GameSessionConfiguration, GameSessionError,

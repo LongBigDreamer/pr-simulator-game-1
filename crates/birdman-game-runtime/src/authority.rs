@@ -567,6 +567,7 @@ impl ApplicationAuthority {
         Ok(GameUiContext {
             record_notification: self.storage.save_notification(&self.application),
             session: self.application.core_session(),
+            aerodynamic_limits: self.application.aerodynamic_limits(),
             resume_available: self.application.can_resume(),
             flight_failure: self.application.flight_failure(),
             presentation_available: self.application.presentation_available(),

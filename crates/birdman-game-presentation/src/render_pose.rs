@@ -548,7 +548,7 @@ mod tests {
         use birdman_game_core::ControlMode;
         use birdman_game_format::WeatherClass;
 
-        let mut application = ApplicationSession::new(ControlMode::Manual, 3, 42);
+        let mut application = ApplicationSession::new(ControlMode::Manual, 42);
         for command in [
             SessionCommand::OpenSetup {},
             SessionCommand::SelectWeather {

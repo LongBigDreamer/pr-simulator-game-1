@@ -269,16 +269,11 @@ pub(crate) fn resolve_difficulty(
 }
 
 /// Seals the same model, weather, controller and metadata into the existing session owner.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "One preparation seals selected model, software and physical identity"
-)]
 pub(crate) fn prepare_flight(
     session: &mut GameSession,
     selected: &crate::SelectedAircraft,
     controller: &crate::SelectedController,
     difficulty: DifficultySettings,
-    maximum_ticks: u64,
     seed: u64,
     execution_state: &mut crate::controller::execution::ControllerExecutionState,
     observed_ms: f64,
@@ -307,7 +302,6 @@ pub(crate) fn prepare_flight(
         selected,
         controller,
         control_mode,
-        maximum_ticks,
         seed,
         difficulty.weather(),
         descriptor.as_ref(),

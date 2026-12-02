@@ -4,10 +4,12 @@ use birdman_game_app::application::{
     ApplicationError, BackendReadiness, RecordCommand, SessionCommand,
 };
 use birdman_game_core::{
-    AeroError, AerodynamicEvaluationError, AerodynamicStage, ControlMode, DynamicsError,
-    GameSession, HybridError, HybridLimit, HybridSite, HybridSurfaceRole, LoadError, PauseReason,
-    SessionEndReason, SessionPhase, SessionSnapshot, TailFlightTickError, TailFlightTickInput,
-    TailPilotIntent, TailPilotPositionCommand, TailRateTarget, WindError,
+    AeroError, AerodynamicEvaluationError, AerodynamicStage, BodyVector, ControlMode,
+    DynamicsError, FlightState, GameSession, HybridAerodynamicLoad, HybridError, HybridLimit,
+    HybridLimits, HybridModel, HybridSite, HybridSurfaceRole, LoadError, NedPoint, NedVector,
+    PauseReason, SessionEndReason, SessionPhase, SessionSnapshot, TailFlightTickError,
+    TailFlightTickInput, TailIncidence, TailPilotIntent, TailPilotPositionCommand, TailRateTarget,
+    UnitQuaternion, WindError, WindField,
 };
 use birdman_game_format::WaterQuality;
 use birdman_game_format::{
@@ -72,6 +74,7 @@ pub(super) fn context<'view>(
         record_notification: None,
         archived_identity: None,
         session,
+        aerodynamic_limits: None,
         resume_available: session.can_resume(),
         flight_failure: None,
         presentation_available: true,
@@ -950,7 +953,7 @@ fn stored_record_preview_bounds_the_rows_projected_by_the_shared_owner() {
 fn launched() -> GameSession {
     let mut session = GameSession::new();
     session.open_setup().unwrap();
-    prepare_manual_flight(&mut session, WeatherClass::Calm, 3, 42).unwrap();
+    prepare_manual_flight(&mut session, WeatherClass::Calm, 42).unwrap();
     session.mark_briefing_ready().unwrap();
     session.start_countdown(1).unwrap();
     session
@@ -973,7 +976,6 @@ fn aircraft_fixture() -> (
 fn prepare_manual_flight(
     session: &mut GameSession,
     weather: WeatherClass,
-    maximum_ticks: u64,
     seed: u64,
 ) -> Result<(), birdman_game_core::GameSessionError> {
     let (fixture_aircraft, mut contact) = aircraft_fixture();
@@ -981,7 +983,6 @@ fn prepare_manual_flight(
         &fixture_aircraft,
         &birdman_game_app::SelectedController::bundled().unwrap(),
         ControlMode::Manual,
-        maximum_ticks,
         seed,
         weather,
     )
@@ -1043,6 +1044,7 @@ fn finalized() -> GameSession {
     for _tick in 0..3 {
         advance_fixture(&mut session, &fixture_aircraft, &mut fixture_contact, input).unwrap();
     }
+    session.abort_flight().unwrap();
     session
 }
 
@@ -1112,7 +1114,7 @@ fn countdown_ticks_live_telemetry_and_pause_observations_share_one_revision_poli
     use birdman_game_app::application::{
         ApplicationSession, BackendReadiness, ExternalPauseReason,
     };
-    let mut application = ApplicationSession::new(ControlMode::Manual, 3, 42);
+    let mut application = ApplicationSession::new(ControlMode::Manual, 42);
     let mut cache = GameUiStructureCache::default();
     for command in [
         SessionCommand::OpenSetup {},
@@ -1471,6 +1473,7 @@ fn record_replacement_changes_structure_while_rejected_commands_retain_it() {
             )
             .unwrap();
         }
+        session.abort_flight().unwrap();
         let record = session.playback_record().unwrap();
         birdman_game_core::FlightRecord::try_from_finalized_samples(
             record.header(),
@@ -1492,7 +1495,6 @@ fn record_replacement_changes_structure_while_rejected_commands_retain_it() {
             &fixture_aircraft,
             &birdman_game_app::SelectedController::bundled().unwrap(),
             ControlMode::Manual,
-            3,
             42,
             WeatherClass::Calm,
         )
@@ -1882,7 +1884,7 @@ fn pure_update_admits_actual_visible_actions_and_emits_domain_effects() {
 #[test]
 fn custom_cues_and_native_selection_use_the_same_existing_settings_resolver() {
     let mut application =
-        birdman_game_app::application::ApplicationSession::new(ControlMode::Manual, 3, 42);
+        birdman_game_app::application::ApplicationSession::new(ControlMode::Manual, 42);
     application
         .execute(SessionCommand::OpenSetup {}, BackendReadiness::Ready)
         .unwrap();
@@ -1989,7 +1991,7 @@ fn custom_cues_and_native_selection_use_the_same_existing_settings_resolver() {
 fn briefing_technical_disclosure_is_ui_only_and_countdown_admission_is_domain_derived() {
     let mut session = GameSession::new();
     session.open_setup().unwrap();
-    prepare_manual_flight(&mut session, difficulty().weather(), 3, 42).unwrap();
+    prepare_manual_flight(&mut session, difficulty().weather(), 42).unwrap();
     let platform = platform();
     let state = GameUiState::default();
     assert_eq!(
@@ -2106,7 +2108,7 @@ fn pause_conditions_and_overlay_states_share_admission_without_resuming_physics(
     ));
 
     let mut application =
-        birdman_game_app::application::ApplicationSession::new(ControlMode::Manual, 100, 42);
+        birdman_game_app::application::ApplicationSession::new(ControlMode::Manual, 42);
     for command in [
         SessionCommand::OpenSetup {},
         SessionCommand::SelectWeather {
@@ -2947,7 +2949,7 @@ fn retained_preflight_and_initial_flight_frames_do_not_query_record_duration() {
     for phase_code in [2, 4, 5] {
         let mut session = GameSession::new();
         session.open_setup().unwrap();
-        prepare_manual_flight(&mut session, difficulty().weather(), 3, 42).unwrap();
+        prepare_manual_flight(&mut session, difficulty().weather(), 42).unwrap();
         if phase_code >= 4 {
             session.mark_briefing_ready().unwrap();
             session.start_countdown(1).unwrap();
@@ -3214,7 +3216,7 @@ fn range_display_text_matches_initial_and_retained_views_at_rounding_boundaries(
     }
     let mut session = GameSession::new();
     session.open_setup().unwrap();
-    prepare_manual_flight(&mut session, difficulty().weather(), 100, 42).unwrap();
+    prepare_manual_flight(&mut session, difficulty().weather(), 42).unwrap();
     session.mark_briefing_ready().unwrap();
     session.start_countdown(1).unwrap();
     session
@@ -3659,7 +3661,7 @@ fn renderer_failure_preserves_last_valid_hud_and_exposes_reload_across_scenes() 
         );
         setup.open_setup().unwrap();
         assert_recovery(&setup, &state);
-        prepare_manual_flight(&mut setup, settings.weather(), 100, 42).unwrap();
+        prepare_manual_flight(&mut setup, settings.weather(), 42).unwrap();
         assert_recovery(&setup, &state);
         setup.mark_briefing_ready().unwrap();
         setup.start_countdown(1).unwrap();
@@ -4821,7 +4823,7 @@ fn hud_uses_the_authoritative_telemetry_and_existing_information_cue_policy() {
     assert_pickup_indicator(&moving, reversing.pilot_position_demand());
     let mut stopped = GameSession::new();
     stopped.open_setup().unwrap();
-    prepare_manual_flight(&mut stopped, WeatherClass::Typical, 300, 42).unwrap();
+    prepare_manual_flight(&mut stopped, WeatherClass::Typical, 42).unwrap();
     stopped.mark_briefing_ready().unwrap();
     stopped.start_countdown(1).unwrap();
     stopped
@@ -6001,4 +6003,75 @@ fn analysis_conditional_charts_follow_record_diagnostics_and_aircraft_supply() {
         assert_eq!(plot.series.len(), series_count, "chart {chart:?}");
         assert!(plot.y_maximum > plot.y_minimum, "chart {chart:?}");
     }
+}
+
+fn out_of_envelope_limits() -> HybridLimits {
+    let selected = birdman_game_app::SelectedAircraft::bundled().unwrap();
+    let definition = selected.definition();
+    let surfaces = definition.surfaces().unwrap();
+    let loads = HybridAerodynamicLoad::try_new(
+        HybridModel::try_new(definition.polar().unwrap(), &surfaces).unwrap(),
+        definition.document().trim.air_density_kg_m3,
+        WindField::uniform(NedVector::zero()),
+    )
+    .unwrap();
+    // A velocity directed 0.5 rad below the body axis puts the datum angle
+    // of attack outside the static table, as in the core report tests.
+    let state = FlightState::try_new(
+        NedPoint::try_new(0.0, 0.0, -10.0).unwrap(),
+        NedVector::try_new(10.0 * 0.5f64.cos(), 0.0, 10.0 * 0.5f64.sin()).unwrap(),
+        UnitQuaternion::IDENTITY,
+        BodyVector::try_new(0.0, 0.0, 0.0).unwrap(),
+        0.0,
+        0.0,
+    )
+    .unwrap();
+    let limits = loads
+        .evaluate_hybrid(&state, TailIncidence::neutral())
+        .unwrap()
+        .limits();
+    assert!(limits.contains(HybridLimit::StaticAlpha));
+    limits
+}
+
+#[test]
+fn envelope_limit_subjects_follow_declaration_order_without_duplicates() {
+    assert!(game_ui_envelope_limit_subjects(HybridLimits::empty()).is_empty());
+    let subjects = game_ui_envelope_limit_subjects(out_of_envelope_limits());
+    assert_eq!(subjects.first(), Some(&"迎角"));
+    let mut deduped = subjects.clone();
+    deduped.dedup();
+    assert_eq!(subjects, deduped);
+}
+
+#[test]
+fn hud_warns_only_while_the_published_state_is_outside_the_validated_envelope() {
+    let session = launched();
+    let platform = platform();
+    let state = GameUiState::default();
+    let has_notice = |context: &GameUiContext<'_>| {
+        game_ui_view(&state, context)
+            .unwrap()
+            .hud
+            .unwrap()
+            .groups
+            .iter()
+            .flat_map(|group| &group.nodes)
+            .any(|node| node.id == "hud-envelope-limit")
+    };
+    let mut context = context(&session, difficulty(), &platform);
+    assert!(!has_notice(&context));
+    context.aerodynamic_limits = Some(HybridLimits::empty());
+    assert!(!has_notice(&context));
+    context.aerodynamic_limits = Some(out_of_envelope_limits());
+    assert!(has_notice(&context));
+    let view = game_ui_view(&state, &context).unwrap();
+    let notice = hud_node(view.hud.as_ref().unwrap(), "hud-envelope-limit");
+    assert_eq!(notice.label, "飛行モデル");
+    let GameUiHudNodeContent::Text { value, tone } = &notice.content else {
+        panic!("envelope notice must be a text node");
+    };
+    assert_eq!(*tone, GameUiHudTone::Warning);
+    assert!(value.starts_with("検証域外（"), "{value}");
+    assert!(value.contains("迎角"), "{value}");
 }

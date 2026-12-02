@@ -11,7 +11,8 @@ pub use flight::{FlightFrameError, FlightFrameReport};
 
 use birdman_game_core::{
     AircraftModel, BriefingFailure, ControlMode, CountdownProgress, FlightRecord, GameSession,
-    GameSessionError, Gravity, PauseReason, SessionPhase, SessionSnapshot, TailFlightTickInput,
+    GameSessionError, Gravity, HybridLimits, PauseReason, SessionPhase, SessionSnapshot,
+    TailFlightTickInput,
 };
 use birdman_game_format::{
     DifficultyPreset, DifficultySettings, FlightRecordTailIdentityDocument, InformationLevel,
@@ -134,7 +135,6 @@ pub struct ApplicationSession {
     controller_pair:
         Result<birdman_game_core::TailControlProfile, crate::ControllerPreparationError>,
     difficulty: DifficultySettings,
-    maximum_flight_ticks: u64,
     seed: u64,
     keyboard_controls: crate::flight_input::KeyboardControlSettings,
     display_settings: crate::display_settings::DisplaySettings,
@@ -158,7 +158,6 @@ impl Default for ApplicationSession {
                 crate::DEFAULT_ASSISTANCE,
                 crate::DEFAULT_WEATHER,
             ),
-            crate::DEFAULT_MAXIMUM_FLIGHT_TICKS,
             crate::DEFAULT_SESSION_SEED,
         )
     }
@@ -176,19 +175,11 @@ impl ApplicationSession {
     }
 
     /// Creates the existing Title state with explicit reproducible settings.
-    pub fn new(control_mode: ControlMode, maximum_flight_ticks: u64, seed: u64) -> Self {
-        Self::with_difficulty(
-            crate::default_difficulty(control_mode),
-            maximum_flight_ticks,
-            seed,
-        )
+    pub fn new(control_mode: ControlMode, seed: u64) -> Self {
+        Self::with_difficulty(crate::default_difficulty(control_mode), seed)
     }
 
-    fn with_difficulty(
-        difficulty: DifficultySettings,
-        maximum_flight_ticks: u64,
-        seed: u64,
-    ) -> Self {
+    fn with_difficulty(difficulty: DifficultySettings, seed: u64) -> Self {
         let aircraft = crate::SelectedAircraft::bundled();
         let controller = crate::SelectedController::bundled();
         let controller_pair = match (&aircraft, &controller) {
@@ -204,7 +195,6 @@ impl ApplicationSession {
             controller_execution: Default::default(),
             controller_observed_ms: 0.0,
             difficulty,
-            maximum_flight_ticks,
             seed,
             keyboard_controls: crate::flight_input::KeyboardControlSettings::default(),
             display_settings: crate::display_settings::DisplaySettings::default(),
@@ -290,6 +280,26 @@ impl ApplicationSession {
     /// Borrows the canonical game for queries without exposing mutation.
     pub fn core_session(&self) -> &GameSession {
         &self.session
+    }
+
+    /// Returns the envelope conditions exceeded at the latest tick's published
+    /// state, re-evaluated at that state with the prepared load model.
+    ///
+    /// The tick report derives its set from the same published-state
+    /// re-evaluation, so this value matches the report of the tick that
+    /// produced the current state. Absent outside a live flight, or when the
+    /// prepared load model cannot be rebuilt or evaluated.
+    pub fn aerodynamic_limits(&self) -> Option<HybridLimits> {
+        let state = self.session.snapshot().tail_flight_state()?;
+        let definition = self.aircraft.as_ref().ok()?.definition();
+        let surfaces = definition.surfaces().ok()?;
+        let prepared = self.prepared.as_ref()?;
+        let height_levels = definition.height_levels().ok()?;
+        let loads = prepared.loads(definition, &surfaces, &height_levels).ok()?;
+        loads
+            .evaluate_hybrid(&state.flight_state(), state.incidence())
+            .ok()
+            .map(|evaluation| evaluation.limits())
     }
 
     /// Identifies the retained record source; exhaustion makes further source IDs unavailable.
@@ -509,7 +519,6 @@ impl ApplicationSession {
                         )
                     })?,
                     self.difficulty,
-                    self.maximum_flight_ticks,
                     self.seed,
                     &mut self.controller_execution,
                     self.controller_observed_ms,
@@ -913,6 +922,11 @@ impl ApplicationSession {
     }
 }
 
+/// Generation-side bound for the demo record; the demo flight itself ends
+/// by water contact long before this bound, which only stops a pathological
+/// generation loop. It is not a flight limit.
+const DEMO_RECORD_GENERATION_MAX_TICKS: u64 = 30_000;
+
 fn build_demo_record(
     aircraft: &crate::SelectedAircraft,
     controller: &crate::SelectedController,
@@ -927,7 +941,6 @@ fn build_demo_record(
         aircraft,
         controller,
         difficulty,
-        crate::DEFAULT_MAXIMUM_FLIGHT_TICKS,
         0xD3A0,
         &mut Default::default(),
         0.0,
@@ -953,7 +966,7 @@ fn build_demo_record(
     let loads = prepared
         .loads(aircraft.definition(), &surfaces, &height_levels)
         .map_err(ApplicationError::Session)?;
-    for tick in 0..crate::DEFAULT_MAXIMUM_FLIGHT_TICKS {
+    for tick in 0..DEMO_RECORD_GENERATION_MAX_TICKS {
         let input = demo_flight_input(tick as f64 / f64::from(birdman_game_core::PHYSICS_HZ))?;
         if let Err(error) = prepared.advance(&mut builder, aircraft.definition(), input, &loads)
             && builder.snapshot().phase() != SessionPhase::Result

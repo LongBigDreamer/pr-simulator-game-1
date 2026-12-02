@@ -1754,7 +1754,7 @@ fn finalized_application() -> ApplicationSession {
     use birdman_game_core::{
         ControlMode, TailFlightTickInput, TailPilotIntent, TailPilotPositionCommand, TailRateTarget,
     };
-    let mut application = ApplicationSession::new(ControlMode::Manual, 1, 42);
+    let mut application = ApplicationSession::new(ControlMode::Manual, 42);
     for command in [
         SessionCommand::OpenSetup {},
         SessionCommand::Prepare {},
@@ -1778,6 +1778,9 @@ fn finalized_application() -> ApplicationSession {
             TailPilotPositionCommand::Hold,
         ))
         .unwrap();
+    application
+        .execute(SessionCommand::Abort {}, BackendReadiness::Ready)
+        .unwrap();
     assert_eq!(
         application.core_session().snapshot().phase(),
         SessionPhase::Result
@@ -1788,7 +1791,7 @@ fn finalized_application() -> ApplicationSession {
 #[test]
 fn admitted_flight_keys_reach_hud_and_clear_on_focus_loss() {
     use birdman_game_core::ControlMode;
-    let mut application = ApplicationSession::new(ControlMode::Manual, 100, 42);
+    let mut application = ApplicationSession::new(ControlMode::Manual, 42);
     for command in [
         SessionCommand::OpenSetup {},
         SessionCommand::Prepare {},
@@ -2581,7 +2584,7 @@ fn saved_result_owns_transaction_and_scopes_notifications_to_its_record() {
         let briefing = structure(briefing);
         activate(&mut runtime, &briefing, SessionCommand::StartCountdown {});
         let mut next_result = None;
-        for frame in 0..=45 {
+        for frame in 0..=320 {
             let output = runtime
                 .observe_test(ApplicationInput::Frame {
                     display_resource_id: None,
@@ -3013,6 +3016,7 @@ fn stored_record_preview_load_retry_and_original_download_share_owner() {
 
     let mut legacy = finalized_application().flight_record_document().unwrap();
     legacy.schema_version = 6;
+    legacy.header.maximum_flight_ticks = Some(1);
     legacy.finalization.boundary_event = None;
     legacy.control_identity.aircraft_sha256 = None;
     legacy.control_identity.controller_sha256 = None;
